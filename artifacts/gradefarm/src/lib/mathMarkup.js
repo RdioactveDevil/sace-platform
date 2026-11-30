@@ -410,6 +410,21 @@ function groupParenExponents(str) {
   return str.replace(/\^\(([^()]*)\)/g, '^{($1)}')
 }
 
+// Letter runs that are maths, not prose, in an undelimited expression.
+const MATH_WORDS = new Set(
+  'sin cos tan sec csc cot arcsin arccos arctan sinh cosh tanh log ln lg exp lim max min det mod gcd lcm'
+    .split(' '),
+)
+
+// True when the text has an English word: a short stopword ("is", "the") or
+// any run of three or more letters that isn't a function name.
+function hasProseWord(text) {
+  return (text.match(/\b[A-Za-z]{2,}\b/g) || []).some((w) => {
+    const lower = w.toLowerCase()
+    return STOPWORDS.has(lower) || (w.length >= 3 && !MATH_WORDS.has(lower))
+  })
+}
+
 /**
  * Auto-detect math expressions not already wrapped in $ delimiters.
  * Handles two cases:
@@ -429,11 +444,13 @@ function autoWrapMath(rawText) {
   if (!hasCaret && !hasDerivative && !hasFraction) return text
 
   // A pure math string: no sentence punctuation, only math-compatible characters,
-  // and doesn't start with a capitalised English word (e.g. "Find").
+  // doesn't start with a capitalised English word (e.g. "Find"), and has no
+  // English words in it ("y^2 = x is a parabola…" is a sentence, not an equation).
   const isMathOnly =
     !/[?!]/.test(text) &&
     !/\.\s/.test(text) &&
     !/^[A-Z][a-z]/.test(text) &&
+    !hasProseWord(text) &&
     /^[a-zA-Z0-9\s^+\-*/()\'=,.]+$/.test(text)
 
   if (isMathOnly) {

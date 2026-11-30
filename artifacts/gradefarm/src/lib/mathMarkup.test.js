@@ -106,6 +106,15 @@ test('existing plain-text heuristics still apply', () => {
   assert.deepEqual(math(parseMathText("If f(x)=xe^x, what is f''(x)?")), ['xe^x', "f''(x)"])
 })
 
+test('a sentence that starts with an equation keeps its words as text', () => {
+  const parts = parseMathText('y^2 = x is a parabola opening to the right with vertex at the origin.')
+  assert.deepEqual(math(parts), ['y^2'])
+  assert.ok(parts.every(p => p.type !== 'math' || !p.display))
+  assert.ok(parts.some(p => p.type === 'text' && p.content.includes('is a parabola opening to the right')))
+  // Function names are still maths, not prose.
+  assert.deepEqual(math(parseMathText('sin x^2 + cos x')), ['sin x^2 + cos x'])
+})
+
 test('empty and non-string input yields no tokens', () => {
   assert.deepEqual(parseMathText(''), [])
   assert.deepEqual(parseMathText(null), [])

@@ -1599,7 +1599,7 @@ ${visualPromptLines(subjectName).join('\n')}${courseTopics.length ? `\nIf the le
                     <>
                       {celebrate > 0 && <Celebration burst={celebrate} />}
                       <div style={{ ...card, padding: '22px 22px', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
-                        <span className="ls-kick">Lesson complete</span>
+                        <span className="ls-kick" style={{ textTransform: 'none', letterSpacing: 0 }}>Lesson complete</span>
                         <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em' }}>
                           {questionCount ? `${score} of ${questionCount} right` : 'Nice work'}
                         </div>
