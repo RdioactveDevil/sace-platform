@@ -1126,12 +1126,12 @@ ${visualPromptLines(subjectName).join('\n')}${courseTopics.length ? `\nIf the le
       .ls-reveal:hover .ls-reveal-blur, .ls-reveal:focus-visible .ls-reveal-blur { filter: blur(4px); }
       .ls-reveal:focus-visible { outline: 2px solid ${t.borderStrong}; outline-offset: 2px; }
       .ls-reveal-tag { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 800; color: ${t.textSub}; }
-      .ls-kick { font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: ${t.textMuted}; }
+      .ls-kick { font-size: 12px; font-weight: 800; color: ${t.textMuted}; }
       .ls-num { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; font-weight: 800; background: ${t.bgSubtle}; color: ${t.textSub}; }
       .ls-plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       .ls-plan li { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; }
       .ls-callout { border-left: 3px solid; border-radius: 8px; padding: 10px 14px; font-size: 14px; line-height: 1.6; display: flex; flex-direction: column; gap: 2px; }
-      .ls-callout-h { font-size: 11.5px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+      .ls-callout-h { font-size: 11.5px; font-weight: 800; }
       .ls-opt:not(:disabled):hover { border-color: ${t.borderStrong}; }
       @media (prefers-reduced-motion: reduce) { .ls-card-in { animation: none; } }
       .ls-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -1599,7 +1599,7 @@ ${visualPromptLines(subjectName).join('\n')}${courseTopics.length ? `\nIf the le
                     <>
                       {celebrate > 0 && <Celebration burst={celebrate} />}
                       <div style={{ ...card, padding: '22px 22px', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
-                        <span className="ls-kick" style={{ textTransform: 'none', letterSpacing: 0 }}>Lesson complete</span>
+                        <span className="ls-kick">Lesson complete</span>
                         <div style={{ fontSize: 26, fontWeight: 800, letterSpacing: '-0.02em' }}>
                           {questionCount ? `${score} of ${questionCount} right` : 'Nice work'}
                         </div>
