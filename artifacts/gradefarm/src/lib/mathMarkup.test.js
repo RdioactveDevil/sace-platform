@@ -108,9 +108,12 @@ test('existing plain-text heuristics still apply', () => {
 
 test('a sentence that starts with an equation keeps its words as text', () => {
   const parts = parseMathText('y^2 = x is a parabola opening to the right with vertex at the origin.')
-  assert.deepEqual(math(parts), ['y^2'])
+  assert.deepEqual(math(parts), ['y^2 = x'])
   assert.ok(parts.every(p => p.type !== 'math' || !p.display))
   assert.ok(parts.some(p => p.type === 'text' && p.content.includes('is a parabola opening to the right')))
+  // The whole equation around the exponent is typeset, not just the power.
+  assert.deepEqual(math(parseMathText('So a + 2b^2 = 3x - 1 here.')), ['a + 2b^2 = 3x - 1'])
+  assert.deepEqual(math(parseMathText('x^2 = 4 so x = 2 or x = -2')), ['x^2 = 4'])
   // Function names are still maths, not prose.
   assert.deepEqual(math(parseMathText('sin x^2 + cos x')), ['sin x^2 + cos x'])
 })

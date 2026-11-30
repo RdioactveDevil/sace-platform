@@ -425,6 +425,17 @@ function hasProseWord(text) {
   })
 }
 
+// An exponent expression in prose, plus any chain of simple terms joined to it
+// by operators. A term is a number (with an optional variable, "3x"), a lone
+// letter or a bracket, so a chain stops at the first word: "y^2 = x is a…".
+const EXPONENT_SRC = String.raw`\^(?:\{[^}]*\}|\([^()]*\)|[a-zA-Z0-9]+)`
+const TERM_SRC = String.raw`(?:\d+(?:\.\d+)?[a-zA-Z]?|(?<![a-zA-Z])[a-zA-Z]|\([^()]*\))(?:${EXPONENT_SRC})?(?![a-zA-Z0-9])`
+const OP_SRC = String.raw`\s*[=+\-<>≤≥≠≈×÷]\s*-?`
+const EXPONENT_EQUATION_RE = new RegExp(
+  String.raw`(?<![a-zA-Z0-9])(?:${TERM_SRC}${OP_SRC})*(?:\([^()]*\)|[a-zA-Z0-9])+${EXPONENT_SRC}(?:${OP_SRC}${TERM_SRC})*`,
+  'g',
+)
+
 /**
  * Auto-detect math expressions not already wrapped in $ delimiters.
  * Handles two cases:
@@ -472,11 +483,9 @@ function autoWrapMath(rawText) {
   )
 
   result = applyOutsideMath(result, (seg) => {
-    // Exponent expressions: x^2, xe^x, e^{2x}, (x+1)^2, (x + 2)e^x, e^(-0.5x).
-    seg = seg.replace(
-      /(?:\([^()]*\)|[a-zA-Z0-9])+\^(?:\{[^}]*\}|\([^()]*\)|[a-zA-Z0-9]+)/g,
-      (m) => `$${groupParenExponents(m)}$`,
-    )
+    // Exponent expressions: x^2, xe^x, e^{2x}, (x+1)^2, (x + 2)e^x, e^(-0.5x),
+    // together with the equation around them ("y^2 = x", "a + 2b^2 = 3x - 1").
+    seg = seg.replace(EXPONENT_EQUATION_RE, (m) => `$${groupParenExponents(m)}$`)
     // Derivative notation: f'(x), f''(x), g'(t)
     seg = seg.replace(
       /([a-zA-Z]'{1,3}\([a-zA-Z0-9]\))/g,
