@@ -55,7 +55,7 @@ function ExamQuestion({ q, answers, setAnswer, review, theme }) {
   return (
     <div>
       <SharedInfoBox q={q} theme={theme} />
-      {q.passage && <PassageView passage={q.passage} theme={theme} />}
+      {q.passage && <PassageView passage={q.passage} theme={theme} position={q.set_position} />}
       {q.graph && <GraphView graph={q.graph} theme={theme} />}
       {q.table_data && <TableView table={q.table_data} theme={theme} />}
       {q.diagram && <DiagramView diagram={q.diagram} theme={theme} />}
@@ -125,7 +125,7 @@ export default function ExamSimulator({ paper: paperIn, trackId, theme = 'dark',
         const withAnswers = { ...paper, sections: paper.sections.map((s) => ({ ...s, questions: s.questions.map((q) => ({ ...q, ...(reveals[q.id] || {}) })) })) }
         const r = gradePaper(withAnswers, answers, secTimes)
         setPaper(withAnswers)
-        setInsights({ band: predictScore(trackId, r.percent), ready: readiness(r.percent), stats: out?.stats ?? null, loading: false })
+        setInsights({ band: predictScore(paper?.scoreTrack || trackId, r.percent), ready: readiness(r.percent), stats: out?.stats ?? null, loading: false })
         setMarked(true)
       })
       .catch(() => { if (alive) setMarkError(true) })

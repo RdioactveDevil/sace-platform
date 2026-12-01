@@ -2398,7 +2398,7 @@ export default function QuizScreen({
           {sidePassage && (
             // The passage is what students read closely, so it gets ~60% of the row.
             <div style={{ flex: '3 1 0', minWidth: 0, position: 'sticky', top: 0 }}>
-              <PassageView passage={currentQ.passage} theme={theme} fill />
+              <PassageView passage={currentQ.passage} theme={theme} fill position={currentQ.set_position} />
             </div>
           )}
           <div key={currentQ.id} className="qz-anim" style={{ flex: sidePassage ? '2 1 0' : splitFeedback ? '1 1 640px' : '0 1 640px', minWidth: sidePassage ? 340 : 0, width: '100%', maxWidth: splitFeedback ? 720 : 640, display: 'flex', flexDirection: 'column', gap: 12, animation: 'fadeUp 0.25s ease' }}>
@@ -2473,7 +2473,7 @@ export default function QuizScreen({
                 </div>
               )}
               <SharedInfoBox q={currentQ} theme={theme} />
-              {currentQ.passage && !sidePassage && <PassageView passage={currentQ.passage} theme={theme} />}
+              {currentQ.passage && !sidePassage && <PassageView passage={currentQ.passage} theme={theme} position={currentQ.set_position} />}
               {currentQ.graph && <GraphView graph={currentQ.graph} theme={theme} />}
               {currentQ.table_data && !annotated && <TableView table={currentQ.table_data} theme={theme} />}
               {currentQ.diagram && <DiagramView diagram={currentQ.diagram} theme={theme} />}

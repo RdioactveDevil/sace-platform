@@ -100,6 +100,7 @@ export const COHORT_LEVEL_OPTIONS = [
   'Year 10',
   'Year 11',
   'Year 12',
+  'GAMSAT',
 ]
 
 /**
@@ -141,6 +142,9 @@ export function buildCanonicalCurriculumName(title, levelLabel) {
   const t = stripLevelFromTitle(String(title || '').trim().replace(/\s+/g, ' '), lv)
   if (!t) throw new Error('Subject title is required')
   if (!lv) throw new Error('Cohort level is required')
+  // GAMSAT subjects are its sections: "GAMSAT Section 1", whether or not the
+  // admin typed "GAMSAT" into the title.
+  if (/^gamsat$/i.test(lv)) return `GAMSAT ${t.replace(/^gamsat\s*/i, '')}`.replace(/\s+/g, ' ').trim()
   if (/^year\s*\d+/i.test(lv)) {
     const yn = lv.match(/\d+/)
     return `Year ${yn ? yn[0] : ''} ${t}`.replace(/\s+/g, ' ').trim()

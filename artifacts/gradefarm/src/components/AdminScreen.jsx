@@ -22,7 +22,7 @@ const FONT_B = "'Plus Jakarta Sans', sans-serif"
  * Subjects: the list at /admin/subjects, and one subject at
  * /admin/subjects/<id>/<page> (its menu is AdminSubjectLayout).
  */
-function SubjectsRouter({ profile, onChange }) {
+function SubjectsRouter({ profile, onChange, theme }) {
   const location = useLocation()
   const navigate = useNavigate()
   const [, , , id, page, sub] = location.pathname.split('/')
@@ -33,6 +33,7 @@ function SubjectsRouter({ profile, onChange }) {
         key={id}
         curriculumId={id}
         profile={profile}
+        theme={theme}
         section={page || 'overview'}
         paper={page === 'papers' && sub ? paperLabelFromPath(sub) : null}
         onSection={(next) => navigate(`/admin/subjects/${id}/${next}`)}
@@ -131,7 +132,7 @@ export default function AdminScreen({ profile, theme = 'dark' }) {
             <Route index element={<Navigate to="overview" replace />} />
             <Route path="overview"  element={<AdminOverviewTab />} />
             <Route path="people"    element={<AdminPeopleTab profile={profile} pendingApps={pendingApps} onApplicationsChange={loadBadges} />} />
-            <Route path="subjects/*" element={<SubjectsRouter profile={profile} onChange={loadBadges} />} />
+            <Route path="subjects/*" element={<SubjectsRouter profile={profile} onChange={loadBadges} theme={theme} />} />
             <Route path="questions" element={<AdminQuestionsScreen profile={profile} tab={tab} onReviewChange={loadBadges} theme={theme} />} />
             <Route path="reports"   element={<AdminReportsScreen onChange={loadBadges} />} />
             <Route path="exam-papers" element={<AdminExamPapersTab />} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   LayoutDashboard, ListTree, ListChecks, PenLine, Link2, CirclePlus, FileStack, Library, Target,
-  Inbox, Flag, ToggleRight, ScrollText, Settings2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight,
+  Inbox, Flag, ToggleRight, ScrollText, Settings2, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Images,
 } from 'lucide-react'
 import { FONT_B } from '../lib/adminUi'
 
@@ -20,6 +20,7 @@ export const SUBJECT_MENU = [
     { id: 'written', label: 'Written answers', icon: PenLine },
     { id: 'borrowed', label: 'Borrowed questions', icon: Link2 },
     { id: 'add', label: 'Add questions', icon: CirclePlus },
+    { id: 'visuals', label: 'Visual finder', icon: Images },
   ]},
   { id: 'sources', label: 'Sources', items: [
     { id: 'papers', label: 'Exam papers', icon: FileStack },

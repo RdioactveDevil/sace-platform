@@ -118,6 +118,9 @@ export function buildSubjectExam(subject, pool = [], isSeen = () => false) {
 
   return {
     id: `subject-${subject?.id || 'unknown'}`,
+    // Shown on the result as an indicative GAMSAT section score (examScore.js);
+    // percentiles still group by the subject's own id.
+    ...(String(subject?.stage || '').trim() === 'GAMSAT' ? { scoreTrack: 'gamsat' } : {}),
     title: `${subject?.name || 'Subject'} practice exam`,
     sections: [{
       id: 'paper',

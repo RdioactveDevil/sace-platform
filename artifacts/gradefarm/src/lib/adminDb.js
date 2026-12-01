@@ -1,4 +1,6 @@
 import { supabase } from './supabase'
+import { draftToQuestionRow, draftForSave, repeatsLiveQuestion } from './draftApproval.js'
+import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
 
@@ -17,10 +19,11 @@ export async function getDraftQuestions({ status, subject } = {}) {
 
   const { data, error } = await query
   if (error) throw error
-  return (data || []).map(d => ({
+  // Each unit question carries its stimulus, so reviewers see what students will.
+  return withPassages((data || []).map(d => ({
     ...d,
     options: typeof d.options === 'string' ? JSON.parse(d.options) : d.options,
-  }))
+  })))
 }
 
 /**
@@ -30,7 +33,7 @@ export async function getDraftQuestions({ status, subject } = {}) {
 export async function upsertDraftQuestion(draft) {
   const { error } = await supabase
     .from('draft_questions')
-    .upsert(draft, { onConflict: 'id' })
+    .upsert(draftForSave(draft), { onConflict: 'id' })
   if (error) throw error
 }
 
@@ -54,14 +57,14 @@ export async function approveDraftQuestion(draftId, adminId) {
     throw new Error('Question text is empty; fix the draft before approving.')
   }
 
-  // Reject if the exact question text already exists in the live bank for this subject
+  // Skip the insert if the same question about the same stimulus is already live
   const { data: existing } = await supabase
     .from('questions')
-    .select('id')
+    .select('id, passage_id')
     .eq('subject', draft.subject)
     .eq('question', draft.question.trim())
-    .limit(1)
-  if (existing && existing.length > 0) {
+    .limit(50)
+  if (repeatsLiveQuestion(draft, existing)) {
     // Mark draft approved (so it doesn't clog the queue) without inserting a duplicate
     await supabase
       .from('draft_questions')
@@ -71,21 +74,7 @@ export async function approveDraftQuestion(draftId, adminId) {
   }
 
   const questionId = `admin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  const conceptTag = `${draft.subject}|${draft.topic}|${draft.subtopic || draft.topic}`.toLowerCase()
-
-  const { error: insertError } = await supabase.from('questions').insert({
-    id: questionId,
-    subject: draft.subject,
-    topic: draft.topic,
-    subtopic: draft.subtopic || draft.topic,
-    concept_tag: conceptTag,
-    difficulty: draft.difficulty ?? 3,
-    question: draft.question,
-    options: draft.options,
-    answer_index: draft.answer_index,
-    solution: draft.solution ?? '',
-    tip: null,
-  })
+  const { error: insertError } = await supabase.from('questions').insert(draftToQuestionRow(draft, questionId))
   if (insertError) {
     const hint =
       insertError.code === '42501' || insertError.message?.includes('policy')

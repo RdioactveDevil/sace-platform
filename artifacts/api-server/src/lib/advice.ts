@@ -120,7 +120,7 @@ const ADVICE_SCHEMA = {
   },
 } as const;
 
-function tableText(table: unknown): string {
+export function tableText(table: unknown): string {
   const t = (table && typeof table === "object" ? table : {}) as { headers?: unknown[]; rows?: unknown[][]; caption?: string };
   if (!Array.isArray(t.headers) || !Array.isArray(t.rows)) return "";
   return [

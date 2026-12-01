@@ -3,6 +3,7 @@ import { getDraftQuestions, upsertDraftQuestion, approveDraftQuestion, rejectDra
 import { getVariantCountsByConceptTags } from '../lib/db'
 import { getTopicsBySubject } from '../lib/adminTopics'
 import MathText from './MathText'
+import PassageView from './PassageView'
 import { Check, X } from 'lucide-react'
 import { ui, chip, btn, note, FONT_B } from '../lib/adminUi'
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
@@ -20,7 +21,7 @@ function StatusBadge({ status }) {
 }
 
 /** `subject`: inside a subject's page in Admin, only that subject's drafts. */
-export default function AdminReviewScreen({ profile, onChange, subject: fixedSubject = '' }) {
+export default function AdminReviewScreen({ profile, onChange, subject: fixedSubject = '', theme = 'dark' }) {
 
   // ── Drafts tab state ─────────────────────────────────────────────────────────
   const [drafts,         setDrafts]         = useState([])
@@ -402,6 +403,14 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
               />
             </div>
           </div>
+
+          {/* The stimulus the question belongs to, as students will see it */}
+          {editState.passage && (
+            <div>
+              <span style={fieldLabel}>Stimulus{editState.set_position ? ` · question ${editState.set_position} of its unit` : ''}</span>
+              <PassageView passage={editState.passage} theme={theme} position={editState.set_position} />
+            </div>
+          )}
 
           {/* Question */}
           <div>

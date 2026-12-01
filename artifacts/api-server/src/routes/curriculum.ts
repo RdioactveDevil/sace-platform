@@ -10,6 +10,8 @@ import { filterVerifiedQuestions } from "../lib/verify-question";
 import { fetchExemplarContext, exemplarSystemLines } from "../lib/curriculum-exemplars";
 import { latexPromptRule } from "../lib/math-prompt";
 import { generatePassageSets, insertPassageSets, topicQuestionStyle, QUESTIONS_PER_PASSAGE } from "../lib/passages";
+import { isGamsatStyle } from "../lib/gamsat-units";
+import { generateGamsatToDrafts, skipOnGamsatSubject } from "../lib/gamsat-generate";
 import { requireAdmin } from "../lib/auth";
 import { scopeForSubtopic, scopePromptLines, filterInScope } from "../lib/course-scope";
 import { attachChemFigures, chemPromptLines, isChemSubject } from "../lib/chem-figures";
@@ -482,6 +484,36 @@ router.post("/admin/curriculum-generate", async (req, res) => {
   const { data: subRow } = await admin
     .from("curriculum_subtopics").select("topic_id").eq("id", subtopicId).maybeSingle();
   const style = await topicQuestionStyle(admin, (subRow as { topic_id?: string } | null)?.topic_id);
+
+  // GAMSAT: units of a stimulus and its questions, into the review queue only;
+  // other topic styles on a GAMSAT subject generate nothing.
+  {
+    const { data: lvlRow } = curriculumId
+      ? await admin.from("curricula").select("id, level_label").eq("id", curriculumId).maybeSingle()
+      : await admin.from("curricula").select("id, level_label").eq("name", subjectName).maybeSingle();
+    const lvl = lvlRow as { id?: string; level_label?: string } | null;
+    if (isGamsatStyle(style)) {
+      try {
+        const r = await generateGamsatToDrafts(admin, {
+          style, topicName, subtopicName, count: Number(count), examContext,
+          target: { subject: subjectName, topic: topicName, subtopic: subtopicName, curriculumId: lvl?.id ?? curriculumId ?? null, subtopicId, topicCode: subtopicId },
+        });
+        await finish(0);
+        res.json({ inserted: 0, drafted: r.inserted, units: r.units });
+      } catch (err) {
+        logger.error({ err, subtopicId }, "[curriculum-generate] GAMSAT unit generation failed");
+        await admin.from("curriculum_subtopics").update({ gen_status: "failed" }).eq("id", subtopicId);
+        res.status(500).json({ error: err instanceof Error ? err.message : "GAMSAT unit generation failed" });
+      }
+      return;
+    }
+    if (skipOnGamsatSubject(lvl?.level_label, style)) {
+      await finish(0);
+      res.json({ inserted: 0, note: "GAMSAT subjects generate only from GAMSAT topic formats" });
+      return;
+    }
+  }
+
   if (style === "passage") {
     try {
       const { data: currRow } = curriculumId

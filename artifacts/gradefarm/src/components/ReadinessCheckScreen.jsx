@@ -261,7 +261,7 @@ function Runner({ questions, answers, index, setIndex, setAnswer, onFinish, subm
         <span>Question {index + 1} of {questions.length}</span>
         <div className="rc-bar" aria-hidden="true"><i style={{ width: `${((index + 1) / questions.length) * 100}%` }} /></div>
       </div>
-      {passage && <PassageView passage={passage} theme="light" />}
+      {passage && <PassageView passage={passage} theme="light" position={q?.set_position} />}
       <div className="rc-q"><MathText text={q.question} /></div>
       {q.graph && <GraphView graph={q.graph} theme="light" />}
       {q.table_data && <TableView table={q.table_data} theme="light" />}

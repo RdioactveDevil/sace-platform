@@ -1,0 +1,52 @@
+{
+ "results": [
+  {
+   "title": "Political cartoons concerning free trade",
+   "date": "1910",
+   "url": "https://www.loc.gov/item/2004674328/",
+   "image_url": [
+    "https://www.loc.gov/static/images/original-format/group-of-images.svg"
+   ],
+   "contributor": [
+    "halkett, george r. (george roland)"
+   ],
+   "item": {
+    "rights_advisory": "Rights status of individual images not evaluated. For general information see \"Copyright & other restrictions\" https://www.loc.gov/rr/print/res/rights.html",
+    "creators": [
+     {
+      "link": "https://www.loc.gov/pictures/related/?fi=name&q=Halkett%2C%20George%20R.%20%28George%20Roland%29%2C%201855-1918.&co=coll",
+      "role": "",
+      "title": "Halkett, George R. (George Roland), 1855-1918."
+     }
+    ]
+   }
+  },
+  {
+   "title": "The political cartoon for the year 1775",
+   "date": "1775-01-01",
+   "url": "https://www.loc.gov/item/97514880/",
+   "image_url": [
+    "https://tile.loc.gov/storage-services/service/pnp/ppmsca/33500/33531_150px.jpg#h=99&w=150",
+    "https://tile.loc.gov/storage-services/service/pnp/ppmsca/33500/33531t.gif#h=99&w=150",
+    "https://tile.loc.gov/storage-services/service/pnp/ppmsca/33500/33531r.jpg#h=424&w=640",
+    "https://tile.loc.gov/storage-services/service/pnp/ppmsca/33500/33531v.jpg#h=678&w=1024"
+   ],
+   "item": {
+    "rights_advisory": "No known restrictions on publication.",
+    "creators": null
+   }
+  },
+  {
+   "title": "Political cartoons highlight \"Twentieth Century\" film on Theodore Roosevelt",
+   "date": "1959-01-01",
+   "url": "https://www.loc.gov/item/2013648896/",
+   "image_url": [
+    "https://tile.loc.gov/storage-services/service/pnp/ppmsca/37600/37623_150px.jpg#h=122&w=150"
+   ],
+   "item": {
+    "rights_advisory": "Publication may be restricted. For information see \"New York World-Telegram & ...,\" https://www.loc.gov/rr/print/res/076_nyw.html",
+    "creators": null
+   }
+  }
+ ]
+}

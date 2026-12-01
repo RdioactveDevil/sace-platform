@@ -3,6 +3,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { extractJsonArray } from "./json-latex";
 import { logger } from "./logger";
 import { filterVerifiedQuestions } from "./verify-question";
+import { isGamsatStyle, type GamsatStyle } from "./gamsat-units";
+import type { Stimulus } from "./stimulus";
 
 // Reading-comprehension generation: one passage (or poem) shared by a handful
 // of questions. Used for curriculum topics whose question_style is 'passage'.
@@ -15,26 +17,30 @@ export type PassageQuestion = {
   answer_index: number;
   solution?: string;
   difficulty?: number;
+  // A figure on the question itself (e.g. a GAMSAT science question's structures).
+  diagram?: Record<string, unknown> | null;
+  table_data?: Record<string, unknown> | null;
+  graph?: Record<string, unknown> | null;
+  // Place in its unit as the model wrote it (1-based); see insertPassageSets.
+  position?: number;
 };
 
+/** A passage (or any unit stimulus, see ./stimulus) and its questions, in unit order. */
 export type PassageSet = {
-  passage: { title: string; kind: "prose" | "poem"; body: string };
+  passage: Stimulus;
   questions: PassageQuestion[];
 };
 
 /** Look up a topic's question style; 'standard' if unknown or not migrated yet. */
-export async function topicQuestionStyle(admin: SupabaseClient, topicId: string | null | undefined): Promise<"standard" | "passage"> {
+export async function topicQuestionStyle(admin: SupabaseClient, topicId: string | null | undefined): Promise<"standard" | "passage" | GamsatStyle> {
   if (!topicId) return "standard";
   const { data } = await admin.from("curriculum_topics").select("*").eq("id", topicId).maybeSingle();
-  return (data as { question_style?: string } | null)?.question_style === "passage" ? "passage" : "standard";
+  const style = (data as { question_style?: string } | null)?.question_style;
+  return style === "passage" || isGamsatStyle(style) ? style : "standard";
 }
 
-/**
- * Model for passages and their questions. Passages are long-form writing where
- * quality is the point, so this defaults to a stronger model than the bank's
- * standalone-question model. Override with AI_PASSAGE_MODEL.
- */
-export const CLAUDE_PASSAGE_MODEL = process.env.AI_PASSAGE_MODEL || "claude-opus-5-5";
+import { CLAUDE_PASSAGE_MODEL } from "./anthropic-model";
+export { CLAUDE_PASSAGE_MODEL };
 
 /** Exam-realistic length for a passage, by cohort. */
 export function passageLengthTarget(levelLabel?: string): { minWords: number; maxWords: number; poemLines: [number, number] } {
@@ -225,6 +231,12 @@ export async function insertPassageSets(
     curriculumId?: string | null;
     subtopicId?: string | null;
     topicCode?: string;
+    /**
+     * Number questions 1..n in unit order (set_position). On for GAMSAT units,
+     * whose follow-on parts need it; off for older passage sets so they still
+     * insert before migration 20261201000001 adds draft_questions.set_position.
+     */
+    unitPositions?: boolean;
   },
 ): Promise<Record<string, unknown>[]> {
   const inserted: Record<string, unknown>[] = [];
@@ -235,15 +247,13 @@ export async function insertPassageSets(
       .insert({
         curriculum_id: target.curriculumId ?? null,
         subtopic_id: target.subtopicId ?? null,
-        title: set.passage.title,
-        kind: set.passage.kind,
-        body: set.passage.body,
+        ...set.passage,
       })
-      .select("id, title, kind, body")
+      .select("*")
       .single();
     if (pErr || !passageRow) throw new Error(`Saving passage failed: ${pErr?.message || "no row"}`);
 
-    const rows = set.questions.map((q) => {
+    const rows = set.questions.map((q, i) => {
       const common = {
         subject: target.subject,
         topic: target.topic,
@@ -253,6 +263,10 @@ export async function insertPassageSets(
         answer_index: q.answer_index,
         difficulty: q.difficulty || 3,
         passage_id: passageRow.id,
+        ...(target.unitPositions ? { set_position: q.position ?? i + 1 } : {}),
+        ...(q.diagram ? { diagram: q.diagram } : {}),
+        ...(q.table_data ? { table_data: q.table_data } : {}),
+        ...(q.graph ? { graph: q.graph } : {}),
       };
       return target.table === "questions"
         ? {
@@ -272,7 +286,12 @@ export async function insertPassageSets(
           };
     });
     const { error: qErr } = await admin.from(target.table).insert(rows);
-    if (qErr) throw new Error(`Saving passage questions failed: ${qErr.message}`);
+    if (qErr) {
+      // Don't leave a stimulus with no questions behind (or, for a finder
+      // image, one that marks the image as used).
+      await admin.from("passages").delete().eq("id", passageRow.id);
+      throw new Error(`Saving passage questions failed: ${qErr.message}`);
+    }
     for (const r of rows) inserted.push({ ...r, passage: passageRow });
   }
   return inserted;
