@@ -1,6 +1,6 @@
 # GAMSAT content: design
 
-Status: draft for approval · 2026-12-01
+Status: approved by owner · 2026-12-01
 
 ## Intent
 
@@ -179,4 +179,4 @@ Generation with these styles goes to drafts (the review queue), not straight to 
 
 ## Known related issue
 
-Three live SACE Mathematical Methods Stage 2 questions lost their graph when they were approved, before the fix. Backfilling them from their drafts is a separate, owner-approved data fix.
+Three live SACE Mathematical Methods Stage 2 questions lost their graph when they were approved, before the fix. Their graphs were restored from their drafts on 2026-12-01 with the owner's approval.
