@@ -93,7 +93,16 @@ export function parseVerdict(text: string): Verdict {
  * its text, retrying rate limits, overloads and timeouts. Throws when the API
  * keeps failing. Shared by the question-bank gate and the lesson checker.
  */
-export async function askVerifier(prompt: string, limits: { maxTokens?: number; timeoutMs?: number } = {}): Promise<string> {
+export type VerifierContent = string | Array<{ type: "image"; source: { type: "url"; url: string } } | { type: "text"; text: string }>;
+
+/** The verifier's user message: the prompt alone, or the stimulus image first and then the prompt. */
+export function verifierContent(prompt: string, imageUrl?: string): VerifierContent {
+  return imageUrl
+    ? [{ type: "image", source: { type: "url", url: imageUrl } }, { type: "text", text: prompt }]
+    : prompt;
+}
+
+export async function askVerifier(prompt: string, limits: { maxTokens?: number; timeoutMs?: number } = {}, imageUrl?: string): Promise<string> {
   const baseUrl = process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL || "https://api.anthropic.com";
   const apiKey = process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY || "";
 
@@ -114,7 +123,7 @@ export async function askVerifier(prompt: string, limits: { maxTokens?: number; 
         body: JSON.stringify({
           model: CLAUDE_VERIFY_MODEL,
           max_tokens: limits.maxTokens ?? 2000,
-          messages: [{ role: "user", content: prompt }],
+          messages: [{ role: "user", content: verifierContent(prompt, imageUrl) }],
         }),
       });
       if (resp.ok) {
@@ -149,8 +158,8 @@ export async function verifyQuestionPayload(q: {
   question: string;
   options: string[];
   answer_index: number;
-}, limits: { maxTokens?: number; timeoutMs?: number } = {}): Promise<Verdict> {
-  return parseVerdict(await askVerifier(buildPrompt(q), limits));
+}, limits: { maxTokens?: number; timeoutMs?: number } = {}, imageUrl?: string): Promise<Verdict> {
+  return parseVerdict(await askVerifier(buildPrompt(q), limits, imageUrl));
 }
 
 export type VerifiableQuestion = {
@@ -187,7 +196,7 @@ export type VerifiableQuestion = {
  */
 export async function filterVerifiedQuestions<T extends VerifiableQuestion>(
   questions: T[],
-  opts: { concurrency?: number; context?: Record<string, unknown>; stimulus?: string; strict?: boolean } = {},
+  opts: { concurrency?: number; context?: Record<string, unknown>; stimulus?: string; stimulusImageUrl?: string; strict?: boolean } = {},
 ): Promise<{ kept: T[]; dropped: number; fixed: number; errored: number }> {
   if (process.env.VERIFY_GENERATED_QUESTIONS === "false" || questions.length === 0) {
     return { kept: questions, dropped: 0, fixed: 0, errored: 0 };
@@ -215,7 +224,7 @@ export async function filterVerifiedQuestions<T extends VerifiableQuestion>(
           question: withStimulus(shown ? `${q.question}\n\n${shown}` : q.question, opts.stimulus),
           options: q.options,
           answer_index: q.answer_index,
-        }, opts.strict ? { maxTokens: 6000, timeoutMs: 120_000 } : {});
+        }, opts.strict ? { maxTokens: 6000, timeoutMs: 120_000 } : {}, opts.stimulusImageUrl);
         if (verdict.verdict === "wrong_question" || (opts.strict && verdict.verdict === "wrong_answer")) {
           // Strict: the checker may be a weaker model than the writer, so on a
           // hard question its disagreement drops the question rather than
