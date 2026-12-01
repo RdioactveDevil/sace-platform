@@ -136,3 +136,10 @@ test("a GAMSAT draft with no skills can't be approved", async () => {
   assert.equal(missingSkills({}, 'Year 6 English'), false)
   assert.equal(missingSkills({ skills: ['main_idea'] }, 'GAMSAT Section 1'), false)
 })
+
+test('a draft with every skill removed is saved with none, so approval can say why', async () => {
+  const { draftForSave } = await import('./draftApproval.js')
+  assert.equal(draftForSave({ ...BASE, skills: [] }).skills, null)
+  assert.deepEqual(draftForSave({ ...BASE, skills: ['main_idea'] }).skills, ['main_idea'])
+  assert.ok(!('skills' in draftForSave(BASE)))
+})

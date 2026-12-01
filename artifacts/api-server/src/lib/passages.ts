@@ -269,7 +269,8 @@ export async function insertPassageSets(
         ...(q.diagram ? { diagram: q.diagram } : {}),
         ...(q.table_data ? { table_data: q.table_data } : {}),
         ...(q.graph ? { graph: q.graph } : {}),
-        ...(q.skills?.length ? { skills: q.skills } : {}),
+        // Skills only on GAMSAT units, whose questions were cleaned against a skill list.
+        ...(target.unitPositions && Array.isArray(q.skills) && q.skills.length >= 1 && q.skills.length <= 3 ? { skills: q.skills } : {}),
       };
       return target.table === "questions"
         ? {

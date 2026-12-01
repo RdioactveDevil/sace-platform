@@ -42,6 +42,9 @@ export function draftToQuestionRow(draft, id) {
 /** A draft as stored: without the passage the review screen attaches for display. */
 export function draftForSave(draft) {
   const { passage: _passage, ...row } = draft
+  // A list emptied in the review panel is stored as none (the column allows
+  // 1–3 or null), so approving gives the "choose a skill" message.
+  if (Array.isArray(row.skills) && row.skills.length === 0) row.skills = null
   return row
 }
 

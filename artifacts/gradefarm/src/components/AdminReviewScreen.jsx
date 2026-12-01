@@ -127,7 +127,10 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
         console.warn('Could not refresh variant counts after save:', e)
         setVariantCounts(null)
       }
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+      setActionError(`Couldn't save: ${e?.message || 'unknown error'}`)
+    }
     finally { setSaving(false) }
   }
 

@@ -100,3 +100,17 @@ test("older passage sets write no skills", async () => {
   await insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "prose", body: "x" }, questions: qs(2) }], target);
   assert.ok(db.tables.draft_questions.every((r) => !("skills" in r)));
 });
+
+test("a stray skills field on an older passage question is not written", async () => {
+  const db: FakeDb = { tables: {} };
+  const q = { ...qs(1)[0], skills: "inference" as unknown as string[] };
+  await insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "prose", body: "x" }, questions: [q, { ...qs(1)[0], question: "Q2?", skills: ["a", "b", "c", "d"] }] }], target);
+  assert.ok(db.tables.draft_questions.every((r) => !("skills" in r)));
+});
+
+test("photo questions on a GAMSAT subject wait for review", async () => {
+  const { reviewRequiredFor } = await import("../src/lib/gamsat-generate.ts");
+  assert.equal(reviewRequiredFor("GAMSAT"), true);
+  assert.equal(reviewRequiredFor("Year 6"), false);
+  assert.equal(reviewRequiredFor(null), false);
+});
