@@ -80,7 +80,9 @@ export function sanitizeScienceFigure(raw: unknown, panel: (r: unknown) => Obj |
         ...(Array.isArray(g.outliers) && g.outliers.some(isNum) ? { outliers: g.outliers.filter(isNum).slice(0, 10) } : {}),
       }));
       if (!groups.length) return null;
-      return withCaption(f, { type: "box_plot", yRange, yLabel: text(f.yLabel), groups });
+      const lo = Math.min(yRange[0], ...groups.map((g) => g.min as number), ...groups.flatMap((g) => g.outliers ?? []));
+      const hi = Math.max(yRange[1], ...groups.map((g) => g.max as number), ...groups.flatMap((g) => g.outliers ?? []));
+      return withCaption(f, { type: "box_plot", yRange: [lo, hi], yLabel: text(f.yLabel), groups });
     }
     case "heatmap": {
       const xLabels = arr(f.xLabels, 12).map((v) => text(v, 20)), yLabels = arr(f.yLabels, 12).map((v) => text(v, 20));
@@ -102,7 +104,9 @@ export function sanitizeScienceFigure(raw: unknown, panel: (r: unknown) => Obj |
       const series = arr(f.series, 4).map(obj).filter((s) => Array.isArray(s.values) && s.values.length === axes.length && s.values.every(isNum))
         .map((s, i) => ({ label: text(s.label, 30) || `Series ${i + 1}`, values: s.values as number[] }));
       if (!series.length) return null;
-      return withCaption(f, { type: "radar", axes, range: r, series });
+      // Widen the range to the data, so no value lands on the wrong side of the centre.
+      const all = series.flatMap((s) => s.values);
+      return withCaption(f, { type: "radar", axes, range: [Math.min(r[0], ...all), Math.max(r[1], ...all)], series });
     }
     default:
       return null;

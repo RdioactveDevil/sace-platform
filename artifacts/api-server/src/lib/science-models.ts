@@ -106,7 +106,7 @@ function build(name: string, raw: Obj): Built | null {
 }
 
 /** The model's points across its range (or the axis range), or null when the model or its parameters are invalid. */
-export function computeModel(spec: unknown, xRange: [number, number]): { model: ModelSpec; points: [number, number][]; equation: string } | null {
+export function computeModel(spec: unknown, xRange: [number, number], opts: { xLog?: boolean } = {}): { model: ModelSpec; points: [number, number][]; equation: string } | null {
   const s = obj(spec);
   if (typeof s.name !== "string" || !(MODEL_NAMES as readonly string[]).includes(s.name)) return null;
   const built = build(s.name, obj(s.params));
@@ -116,13 +116,25 @@ export function computeModel(spec: unknown, xRange: [number, number]): { model: 
   if (!(to > from)) return null;
   if (built.minX != null && from <= built.minX) from = built.minX + (to - from) * 1e-6;
   const samples = Math.min(MAX_SAMPLES, Math.max(MIN_SAMPLES, Math.round(num(s.samples) ?? DEFAULT_SAMPLES)));
+  const logX = !!opts.xLog && from > 0;
   const points: [number, number][] = [];
   for (let i = 0; i < samples; i++) {
-    const x = from + ((to - from) * i) / (samples - 1);
+    // On a log axis, space the samples evenly per decade so the curve is smooth where it's drawn.
+    const x = logX ? from * (to / from) ** (i / (samples - 1)) : from + ((to - from) * i) / (samples - 1);
     const y = built.fn(x);
     if (Number.isFinite(y)) points.push([+x.toPrecision(6), +y.toPrecision(6)]);
   }
   if (points.length < 2) return null;
   const model: ModelSpec = { name: s.name as ModelName, params: built.params, ...(num(s.from) != null ? { from: num(s.from) as number } : {}), ...(num(s.to) != null ? { to: num(s.to) as number } : {}), samples };
   return { model, points, equation: built.equation };
+}
+
+/** The model's exact value at x (for the answer checker), or null. */
+export function modelValueAt(spec: unknown, x: number): number | null {
+  const s = obj(spec);
+  if (typeof s.name !== "string" || !(MODEL_NAMES as readonly string[]).includes(s.name)) return null;
+  const built = build(s.name, obj(s.params));
+  if (!built || (built.minX != null && x < built.minX)) return null;
+  const y = built.fn(x);
+  return Number.isFinite(y) ? y : null;
 }

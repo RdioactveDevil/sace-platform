@@ -3,7 +3,7 @@
 // stacks and shaded regions. Every field is optional; a figure without them
 // sanitises exactly as before (chem-figures.ts).
 
-import { computeModel } from "./science-models";
+import { computeModel, modelValueAt } from "./science-models";
 
 type Obj = Record<string, unknown>;
 type Pt = [number, number];
@@ -47,7 +47,7 @@ export function sanitizeSeries(raw: unknown, ctx: SeriesContext): Obj | null {
   let sizes: number[] | undefined;
   let model: unknown, equation: string | undefined;
   if (hasModel) {
-    const m = computeModel(s.model, ctx.xRange);
+    const m = computeModel(s.model, ctx.xRange, { xLog: ctx.xLog });
     if (!m) return null;
     points = m.points; model = m.model; equation = m.equation;
   } else {
@@ -84,9 +84,25 @@ export function sanitizeSeries(raw: unknown, ctx: SeriesContext): Obj | null {
   };
 }
 
-/** Shaded labelled regions (phase diagrams), each at least a triangle. */
-export function sanitizeRegions(raw: unknown): Array<{ points: Pt[]; label?: string }> {
-  return (Array.isArray(raw) ? raw : []).slice(0, MAX_REGIONS).map(obj).map((r) => ({
+/** Stack groups whose series don't share the same x values can't be stacked: drop their stack. */
+export function checkStacks(series: Obj[]): Obj[] {
+  const xs = (s: Obj) => JSON.stringify((s.points as Pt[]).map((p) => p[0]));
+  const bad = new Set<string>();
+  const first = new Map<string, string>();
+  for (const s of series) {
+    if (typeof s.stack !== "string") continue;
+    const k = xs(s);
+    if (!first.has(s.stack)) first.set(s.stack, k);
+    else if (first.get(s.stack) !== k) bad.add(s.stack);
+  }
+  return series.map((s) => (typeof s.stack === "string" && bad.has(s.stack) ? (({ stack: _drop, ...rest }) => rest)(s) : s));
+}
+
+/** Shaded labelled regions (phase diagrams), each at least a triangle. A region with a corner a log axis can't show is dropped. */
+export function sanitizeRegions(raw: unknown, logs: { xLog?: boolean; yLog?: boolean } = {}): Array<{ points: Pt[]; label?: string }> {
+  return (Array.isArray(raw) ? raw : []).slice(0, MAX_REGIONS).map(obj).filter((r) =>
+    !(Array.isArray(r.points) ? r.points : []).some((p) => Array.isArray(p) && ((logs.xLog && !(p[0] > 0)) || (logs.yLog && !(p[1] > 0))))
+  ).map((r) => ({
     points: (Array.isArray(r.points) ? r.points : []).slice(0, 20).filter((p): p is Pt => Array.isArray(p) && isNum(p[0]) && isNum(p[1])).map((p) => [p[0], p[1]] as Pt),
     ...(r.label ? { label: short(r.label, 40) } : {}),
   })).filter((r) => r.points.length >= 3);
@@ -127,13 +143,15 @@ export function describePlotExtras(f: Obj): string[] {
     if (s.axis === "right") lines.push(`  ${name} is read against the right-hand axis.`);
     if (s.model && xr) {
       const pts = (s.points as Pt[]) || [];
-      const vals = readingXs(xr, f.xScale === "log").map((x) => [x, yAt(pts, x)]).filter(([, y]) => y != null)
+      const lo = pts.length ? pts[0][0] : xr[0], hi = pts.length ? pts[pts.length - 1][0] : xr[1];
+      const vals = readingXs(xr, f.xScale === "log").filter((x) => x >= lo && x <= hi)
+        .map((x) => [x, modelValueAt(s.model, x) ?? yAt(pts, x)]).filter(([, y]) => y != null)
         .map(([x, y]) => `(${+(x as number).toPrecision(4)}, ${+(y as number).toPrecision(4)})`);
       lines.push(`  ${name} is the curve ${s.equation}; values at ${vals.join(", ")}.`);
     }
     if (Array.isArray(s.errors)) lines.push(`  ${name} error bars: ${(s.points as Pt[]).map((p, i) => `(${p[0]}, ${p[1]} ± ${(s.errors as number[])[i]})`).join(", ")}.`);
     if (Array.isArray(s.sizes)) lines.push(`  ${name} bubble sizes (1–10): ${(s.sizes as number[]).join(", ")}.`);
-    if (s.kind === "step" || s.kind === "area" || s.kind === "bar") lines.push(`  ${name} is drawn as ${s.kind === "step" ? "a stepped line" : s.kind === "area" ? `a shaded area${s.stack ? ` stacked in group "${s.stack}"` : ""}` : "bars"}.`);
+    if (s.kind === "area" && s.stack) lines.push(`  ${name} is stacked on the series before it in group "${s.stack}".`);
   });
   (Array.isArray(f.regions) ? f.regions : []).map(obj).forEach((r) => lines.push(`  Shaded region${r.label ? ` "${r.label}"` : ""} with corners ${JSON.stringify(r.points)}.`));
   return lines;
