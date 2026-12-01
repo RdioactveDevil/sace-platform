@@ -115,16 +115,27 @@ const validQuestion = (q: RawQ): boolean =>
 
 /** Well-formed multiple-choice questions from model output, at most `max`. */
 export function cleanQuestions(raw: unknown, max: number): PassageQuestion[] {
+  // position: the question's place as written (1-based), kept when earlier
+  // ones are dropped so follow-on information still lines up.
   return (Array.isArray(raw) ? raw : [])
-    .filter((q): q is RawQ => !!q && typeof q === "object")
-    .filter(validQuestion)
+    .map((q, i) => ({ q, position: i + 1 }))
+    .filter((x): x is { q: RawQ; position: number } => !!x.q && typeof x.q === "object" && validQuestion(x.q as RawQ))
     .slice(0, max)
-    .map((q) => ({
+    .map(({ q, position }) => ({
       ...q,
+      position,
       question: String(q.question).trim(),
       solution: typeof q.solution === "string" ? q.solution : undefined,
       difficulty: Number.isInteger(q.difficulty) ? Math.min(5, Math.max(1, q.difficulty as number)) : 3,
     })) as unknown as PassageQuestion[];
+}
+
+/** The figure a format is built on: a drawn diagram, a data table, or any table, graph or diagram for science. */
+function hasRequiredFigure(style: GamsatStyle, s: Stimulus): boolean {
+  if (style === "gamsat_diagram") return typeof s.diagram?.svg === "string";
+  if (style === "gamsat_data") return !!s.table_data;
+  if (style === "gamsat_science") return !!(s.table_data || s.graph || s.diagram);
+  return true;
 }
 
 /** A unit from the model's output, or null when it doesn't fit the style. */
@@ -135,6 +146,7 @@ export function parseUnit(style: GamsatStyle, raw: string): GamsatUnit | null {
   const stimulus = sanitizeStimulus(o.stimulus);
   if (!stimulus || !spec.kinds.includes(stimulus.kind)) return null;
   if ((stimulus.parts?.length || 0) < spec.minParts) return null;
+  if (!hasRequiredFigure(style, stimulus)) return null;
   const questions = cleanQuestions(o.questions, spec.maxQ);
   if (style === "gamsat_debate" && questions.some((q) => JSON.stringify(q.options) !== JSON.stringify(questions[0].options))) return null;
   if (!questions.length) return null;
@@ -152,6 +164,9 @@ function client(): Anthropic {
   return anthropic;
 }
 
+/** One unit call must leave room for checking inside the 300 s function limit. */
+const UNIT_MODEL_TIMEOUT_MS = 150_000;
+
 export type AskContent = string | Array<{ type: "image"; source: { type: "url"; url: string } } | { type: "text"; text: string }>;
 
 /** One call to the passage model; returns its text. Shared with the visual finder. */
@@ -164,7 +179,7 @@ export async function askUnitModel(system: string, content: AskContent): Promise
       fallbacks: "default",
       system,
       messages: [{ role: "user", content }],
-    })
+    }, { timeout: UNIT_MODEL_TIMEOUT_MS, maxRetries: 1 })
     .finalMessage();
   if (message.stop_reason === "refusal") throw new Error("The model declined to write this unit");
   if (message.stop_reason === "max_tokens") throw new Error("Unit generation ran out of output tokens");
@@ -179,26 +194,42 @@ async function writeUnit(style: GamsatStyle, o: { topicName: string; subtopicNam
   return unit;
 }
 
-/** Write, check and keep `units` units of one GAMSAT style. Units below the style's minimum are dropped. */
-export async function generateGamsatUnits(o: {
-  style: GamsatStyle; topicName: string; subtopicName: string; units: number; examContext?: string; difficultyInstruction?: string;
-}): Promise<GamsatUnit[]> {
-  const results = await Promise.all(Array.from({ length: o.units }, async (): Promise<GamsatUnit | null> => {
+export type UnitRequest = { style: GamsatStyle; topicName: string; subtopicName: string; examContext?: string; difficultyInstruction?: string };
+
+/** Write one unit, give it chemistry structures where needed, and check it. Null when too few questions survive. */
+export async function produceUnit(o: UnitRequest): Promise<GamsatUnit | null> {
+  const unit = await writeUnit(o.style, o);
+  if (!unit) return null;
+  let questions = unit.questions;
+  if (o.style === "gamsat_science" && /organic|chem/i.test(o.topicName)) {
+    const built = attachChemFigures(questions as Array<PassageQuestion & { structures?: unknown }>);
+    if (built.problems.length) logger.info({ problems: built.problems }, "[gamsat-units] dropped questions with bad structures");
+    questions = built.kept;
+  }
+  const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(unit.stimulus), strict: true, context: { style: o.style } });
+  return keepUnit(o.style, verify.kept) ? { stimulus: unit.stimulus, questions: verify.kept } : null;
+}
+
+/**
+ * Write, check and keep `units` units of one GAMSAT style, in parallel.
+ * `onUnit` gets each kept unit as soon as it is ready, so a request cut off
+ * by the time limit keeps what it finished. A unit that fails is skipped.
+ */
+export async function generateGamsatUnits(
+  o: UnitRequest & { units: number },
+  hooks: { produce?: (o: UnitRequest) => Promise<GamsatUnit | null>; onUnit?: (u: GamsatUnit) => Promise<void> } = {},
+): Promise<GamsatUnit[]> {
+  const produce = hooks.produce ?? produceUnit;
+  const kept: GamsatUnit[] = [];
+  await Promise.all(Array.from({ length: o.units }, async () => {
     try {
-      const unit = await writeUnit(o.style, o);
-      if (!unit) return null;
-      let questions = unit.questions;
-      if (o.style === "gamsat_science" && /organic|chem/i.test(o.topicName)) {
-        const built = attachChemFigures(questions as Array<PassageQuestion & { structures?: unknown }>);
-        if (built.problems.length) logger.info({ problems: built.problems }, "[gamsat-units] dropped questions with bad structures");
-        questions = built.kept;
-      }
-      const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(unit.stimulus), strict: true, context: { style: o.style } });
-      return keepUnit(o.style, verify.kept) ? { stimulus: unit.stimulus, questions: verify.kept } : null;
+      const unit = await produce(o);
+      if (!unit) return;
+      if (hooks.onUnit) await hooks.onUnit(unit);
+      kept.push(unit);
     } catch (err) {
       logger.warn({ err: (err as Error).message, style: o.style }, "[gamsat-units] unit failed");
-      return null;
     }
   }));
-  return results.filter((u): u is GamsatUnit => u !== null);
+  return kept;
 }

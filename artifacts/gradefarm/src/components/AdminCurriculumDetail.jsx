@@ -18,6 +18,7 @@ import CourseScopePanel from './CourseScopePanel'
 import WrittenAnswersPanel from './WrittenAnswersPanel'
 import AdminSubjectLayout from './AdminSubjectLayout'
 import { questionStyleOptions } from '../lib/questionStyles'
+import { launchMode } from '../lib/goLive'
 import AdminVisualFinder from './AdminVisualFinder'
 import AdminSubjectQuestions from './AdminSubjectQuestions'
 import AdminSubjectOverview from './AdminSubjectOverview'
@@ -504,6 +505,25 @@ export default function AdminCurriculumDetail({ curriculumId, profile, theme = '
 
   // ── Generation pipeline ───────────────────────────────────────────────────
 
+  // A subject with no topics but a writing tool on (e.g. GAMSAT Section 2)
+  // has nothing to generate: it goes live as it is.
+  const handleGoLive = async () => {
+    if (!(curriculum.level_label || '').trim()) {
+      setError('Select a Stage / year level before going live.')
+      return
+    }
+    if (!(await confirmDialog('Make this subject live? Students will see it and its writing tools.', { confirm: 'Go live' }))) return
+    setSaving(true); setError('')
+    try {
+      await updateCurriculumStatus(curriculumId, 'live')
+      setCurriculum(prev => ({ ...prev, status: 'live' }))
+      onGoLive?.()
+    } catch (e) {
+      setError(e.message)
+    }
+    setSaving(false)
+  }
+
   const handleApproveAndGenerate = async () => {
     if (runningRef.current) return
     const subtopicCount = topics.flatMap(t => t.subtopics).length
@@ -689,13 +709,20 @@ export default function AdminCurriculumDetail({ curriculumId, profile, theme = '
           style={{ width: 56, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--t-border)', background: 'var(--t-bgInput)', color: 'var(--t-text)', fontSize: 13, fontFamily: FONT_B }}
         />
       </label>
-      <button
-        onClick={handleApproveAndGenerate}
-        disabled={saving || totalSubtopics === 0}
-        style={btn('primary', saving || totalSubtopics === 0)}
-      >
-        Approve and generate questions
-      </button>
+      {launchMode(totalSubtopics, curriculum.features) === 'live' ? (
+        <button onClick={handleGoLive} disabled={saving} style={btn('primary', saving)}
+          title="This subject has no topics: students use its writing tools (Essay Marker or Writing).">
+          Go live
+        </button>
+      ) : (
+        <button
+          onClick={handleApproveAndGenerate}
+          disabled={saving || totalSubtopics === 0}
+          style={btn('primary', saving || totalSubtopics === 0)}
+        >
+          Approve and generate questions
+        </button>
+      )}
     </div>
   )
 

@@ -10,7 +10,8 @@ import { extractJsonArray } from "../lib/json-latex";
 import { fetchExemplarContext, exemplarSystemLines } from "../lib/curriculum-exemplars";
 import { latexPromptRule } from "../lib/math-prompt";
 import { generatePassageSets, insertPassageSets, topicQuestionStyle, QUESTIONS_PER_PASSAGE } from "../lib/passages";
-import { generateGamsatUnits, isGamsatStyle, styleSpec } from "../lib/gamsat-units";
+import { isGamsatStyle } from "../lib/gamsat-units";
+import { generateGamsatToDrafts, skipOnGamsatSubject } from "../lib/gamsat-generate";
 import { requireUser, type Caller } from "../lib/auth";
 import { checkAiQuota } from "../lib/ai-quota";
 import { isMathSubject, topicWantsFigures, figureInstructions, diagramColumn } from "../lib/figure";
@@ -395,28 +396,28 @@ export async function generateForTopic(opts: {
       const meta = (currMeta ?? {}) as { exam_context?: string };
       const { data: subIdRow } = await adminDb
         .from("curriculum_subtopics").select("id").eq("topic_id", tRow.id).eq("name", topicName).maybeSingle();
-      const units = await generateGamsatUnits({
+      const r = await generateGamsatToDrafts(adminDb, {
         style: questionStyle,
         topicName: parentTopicName,
         subtopicName: topicName,
-        units: Math.max(1, Math.round(count / styleSpec(questionStyle).maxQ)),
+        count,
         examContext: typeof meta.exam_context === "string" ? meta.exam_context.trim().slice(0, 3000) : "",
         difficultyInstruction,
+        target: {
+          subject: normalizedSubject, topic: parentTopicName, subtopic: topicName,
+          curriculumId: currRow.id, subtopicId: (subIdRow as { id?: string } | null)?.id ?? null, topicCode,
+        },
       });
-      const rows = await insertPassageSets(adminDb, units.map((u) => ({ passage: u.stimulus, questions: u.questions })), {
-        table: "draft_questions",
-        subject: normalizedSubject,
-        topic: parentTopicName,
-        subtopic: topicName,
-        curriculumId: currRow.id,
-        subtopicId: (subIdRow as { id?: string } | null)?.id ?? null,
-        topicCode,
-        unitPositions: true,
-      });
-      return { status: 200, body: { inserted: rows.length } };
+      return { status: 200, body: { inserted: r.inserted, units: r.units } };
     } catch (err) {
       logger.error({ err, topicCode }, "[generate-questions] GAMSAT unit generation failed");
       return { status: 500, body: { error: "GAMSAT unit generation failed", detail: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+  {
+    const { data: lvl } = await adminDb.from("curricula").select("level_label").eq("id", currRow.id).maybeSingle();
+    if (skipOnGamsatSubject((lvl as { level_label?: string } | null)?.level_label, questionStyle)) {
+      return { status: 200, body: { inserted: 0, questions: [], note: "GAMSAT subjects generate only from GAMSAT topic formats" } };
     }
   }
 

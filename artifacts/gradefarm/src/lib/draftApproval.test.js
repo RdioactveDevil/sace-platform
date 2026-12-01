@@ -114,3 +114,13 @@ test('a draft is saved without the passage attached for display', async () => {
   assert.equal(saved.passage_id, 'p-1')
   assert.equal(saved.question, BASE.question)
 })
+
+test('a live question with the same wording only repeats a draft about the same stimulus', async () => {
+  const { repeatsLiveQuestion } = await import('./draftApproval.js')
+  const draft = { ...BASE, passage_id: 'p-2' }
+  assert.equal(repeatsLiveQuestion(draft, [{ id: 'x', passage_id: 'p-1' }]), false)
+  assert.equal(repeatsLiveQuestion(draft, [{ id: 'x', passage_id: 'p-2' }]), true)
+  assert.equal(repeatsLiveQuestion(BASE, [{ id: 'x', passage_id: null }]), true)
+  assert.equal(repeatsLiveQuestion(BASE, [{ id: 'x', passage_id: 'p-1' }]), false)
+  assert.equal(repeatsLiveQuestion(BASE, []), false)
+})

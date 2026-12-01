@@ -42,13 +42,13 @@ Admin → Curricula → new subject, with level **GAMSAT** for each. Titles: "Se
 | Arguments | GAMSAT: sorting arguments | For, against or neither |
 | Diagrams | GAMSAT: diagram | Conceptual diagrams |
 | Social science data | GAMSAT: text and data | Studies and surveys |
-| Visual | Standard questions (filled by the Visual finder, not by Generate) | Cartoons; Posters; Artworks; Photographs |
+| Visual | Standard questions (filled only by the Visual finder; on a GAMSAT subject, Generate writes nothing for non-GAMSAT formats) | Cartoons; Posters; Artworks; Photographs |
 
 ### GAMSAT Section 2 — Written Communication
 
 - No topics.
 - Student features: turn on **Essay Marker**. GAMSAT Task A and Task B are already in it.
-- To make it live, use **Approve and generate**. With no subtopics there is nothing to generate, so it goes live straight away.
+- To make it live, use **Go live**. It replaces "Approve and generate" on a subject with no topics and a writing tool switched on.
 
 ### GAMSAT Section 3 — Reasoning in Biological & Physical Sciences
 
@@ -81,6 +81,8 @@ Check ACER's current format first. The newest official paper in the Drive folder
 A GAMSAT subject's practice exam shows an indicative GAMSAT section score.
 
 ## 6. Fill the banks
+
+- **Approve and generate** on Sections 1 and 3 writes GAMSAT units into the **Review queue**, never straight to students, at most three units per subtopic per batch. The subject goes live when the run finishes, but students see only what you approve.
 
 - **Generating:** GAMSAT generation is staff-only and always goes to the **Review queue**. Students' automatic top-ups don't write GAMSAT units.
 - **Reviewing:** reviewers see each question's stimulus, and approving keeps it.

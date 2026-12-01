@@ -18,7 +18,8 @@ test("Library of Congress records become candidates", () => {
 test("Wikimedia Commons records become candidates", () => {
   const c = parseCommons(fixture("commons"));
   assert.deepEqual(c.map((x) => x.licence), ["public_domain", "cc0"]);
-  assert.equal(c[0].imageUrl, "https://upload.wikimedia.org/wikipedia/commons/a/a1/Ride_with_Hitler_poster.jpg");
+  assert.equal(c[0].imageUrl, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Ride_with_Hitler_poster.jpg/1600px-Ride_with_Hitler_poster.jpg");
+  assert.equal(c[0].thumbUrl, "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Ride_with_Hitler_poster.jpg/400px-Ride_with_Hitler_poster.jpg");
   assert.equal(c[0].sourceUrl, "https://commons.wikimedia.org/wiki/File:Ride_with_Hitler_poster.jpg");
   assert.equal(c[0].creator, "Weimer Pursell");
   assert.equal(c[0].title, "When you ride alone you ride with Hitler");
@@ -64,4 +65,8 @@ test("searchCandidates sends a generic user agent and removes duplicates", async
   assert.ok(seen.every((ua) => ua.startsWith("GradeFarm-StimulusFinder/1.0")));
   assert.equal(new Set(c.map((x) => x.sourceUrl)).size, c.length);
   assert.equal(c.length, 3);
+});
+
+test("Commons TIFF scans are left out", () => {
+  assert.ok(parseCommons(fixture("commons")).every((c) => !/\.tiff?($|\/)/i.test(c.sourceUrl)));
 });

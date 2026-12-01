@@ -50,3 +50,15 @@ test("describeStimulus lists parts, table and image text", () => {
   assert.match(d, /3\.6/);
   assert.match(d, /IMAGE: A man reading/);
 });
+
+test("describeStimulus gives the checker a diagram's labels and shapes", () => {
+  const s = sanitizeStimulus({
+    title: "", kind: "diagram", body: "The grid places four careers.",
+    diagram: { svg: '<svg viewBox="0 0 400 300"><line x1="200" y1="0" x2="200" y2="300"/><text x="10" y="20">Benefit to self</text><text x="210" y="280">Nurse</text><rect x="0" y="0" width="10" height="10"/></svg>', caption: "Figure 1" },
+  });
+  assert.ok(s);
+  const d = describeStimulus(s);
+  assert.match(d, /Benefit to self/);
+  assert.match(d, /Nurse/);
+  assert.match(d, /<line x1="200"/);
+});

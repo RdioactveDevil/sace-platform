@@ -21,6 +21,8 @@ export type PassageQuestion = {
   diagram?: Record<string, unknown> | null;
   table_data?: Record<string, unknown> | null;
   graph?: Record<string, unknown> | null;
+  // Place in its unit as the model wrote it (1-based); see insertPassageSets.
+  position?: number;
 };
 
 /** A passage (or any unit stimulus, see ./stimulus) and its questions, in unit order. */
@@ -261,7 +263,7 @@ export async function insertPassageSets(
         answer_index: q.answer_index,
         difficulty: q.difficulty || 3,
         passage_id: passageRow.id,
-        ...(target.unitPositions ? { set_position: i + 1 } : {}),
+        ...(target.unitPositions ? { set_position: q.position ?? i + 1 } : {}),
         ...(q.diagram ? { diagram: q.diagram } : {}),
         ...(q.table_data ? { table_data: q.table_data } : {}),
         ...(q.graph ? { graph: q.graph } : {}),
@@ -284,7 +286,12 @@ export async function insertPassageSets(
           };
     });
     const { error: qErr } = await admin.from(target.table).insert(rows);
-    if (qErr) throw new Error(`Saving passage questions failed: ${qErr.message}`);
+    if (qErr) {
+      // Don't leave a stimulus with no questions behind (or, for a finder
+      // image, one that marks the image as used).
+      await admin.from("passages").delete().eq("id", passageRow.id);
+      throw new Error(`Saving passage questions failed: ${qErr.message}`);
+    }
     for (const r of rows) inserted.push({ ...r, passage: passageRow });
   }
   return inserted;

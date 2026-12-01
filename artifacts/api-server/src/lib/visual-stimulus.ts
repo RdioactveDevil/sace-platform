@@ -3,6 +3,7 @@
 // stimulus with its credit, and 1–4 questions) in the review queue.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
 import { extractJsonObject } from "./json-latex";
 import { logger } from "./logger";
 import { filterVerifiedQuestions } from "./verify-question";
@@ -17,6 +18,7 @@ export type UseResult = { ok: true; questions: number } | { ok: false; reason: s
 
 const BUCKET = "question-images";
 const MAX_BYTES = 15 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 20_000;
 const FIND_TEN = 10;
 const SEARCH_POOL = 30;
 const MAX_QUESTIONS = 4;
@@ -115,7 +117,7 @@ async function alreadyUsed(admin: SupabaseClient, sourceUrl: string): Promise<bo
   return Array.isArray(data) && data.length > 0;
 }
 
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "image/tiff": "tif" };
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
 
 /**
  * Turn one screened image into a unit in the review queue: copy it into
@@ -129,17 +131,20 @@ export async function useCandidate(admin: SupabaseClient, c: Candidate, verdict:
 
   let bytes: Uint8Array, type: string;
   try {
-    const res = await fetchImpl(c.imageUrl, { headers: { "user-agent": USER_AGENT } });
+    const res = await fetchImpl(c.imageUrl, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     if (!res.ok) return { ok: false, reason: `The image could not be downloaded (${res.status})` };
     type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     if (!type.startsWith("image/")) return { ok: false, reason: "The link is not an image" };
+    if (!(type in EXT)) return { ok: false, reason: `Images of type ${type} can't be shown in a browser` };
+    if (Number(res.headers.get("content-length")) > MAX_BYTES) return { ok: false, reason: "The image is larger than 15 MB" };
     bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength > MAX_BYTES) return { ok: false, reason: "The image is larger than 15 MB" };
   } catch (err) {
     return { ok: false, reason: `The image could not be downloaded (${(err as Error).message})` };
   }
 
-  const path = `gamsat/${c.source}-${c.sourceId.replace(/[^A-Za-z0-9_-]/g, "_")}.${EXT[type] || "jpg"}`;
+  // A random suffix, so a file left by an attempt that was cut off never blocks the image.
+  const path = `gamsat/${c.source}-${c.sourceId.replace(/[^A-Za-z0-9_-]/g, "_")}-${randomUUID().slice(0, 8)}.${EXT[type] || "jpg"}`;
   const { error: upErr } = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: false });
   if (upErr) return { ok: false, reason: `The image could not be stored (${upErr.message})` };
   const imageUrl = admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;

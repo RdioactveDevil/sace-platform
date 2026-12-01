@@ -75,3 +75,16 @@ test("only staff can generate GAMSAT units", async () => {
   assert.equal(gamsatGate("gamsat_text", true), null);
   assert.equal(gamsatGate("passage", false), null);
 });
+
+test("a unit's questions keep their written positions after some were dropped", async () => {
+  const db: FakeDb = { tables: {} };
+  const kept = [1, 3, 4].map((position) => ({ ...qs(1)[0], question: `Q${position}?`, position }));
+  await insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "science", body: "x", parts: [{ label: "I", kind: "science", body: "more", from_position: 3 }] }, questions: kept }], { ...target, unitPositions: true });
+  assert.deepEqual(db.tables.draft_questions.map((r) => r.set_position), [1, 3, 4]);
+});
+
+test("a stimulus is removed again when its questions can't be saved", async () => {
+  const db: FakeDb = { tables: { draft_questions: [{ id: "d0", question: "Q1?" }] }, keys: { draft_questions: ["question"] } };
+  await assert.rejects(insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "science", body: "x" }, questions: qs(1) }], target));
+  assert.equal((db.tables.passages || []).length, 0);
+});

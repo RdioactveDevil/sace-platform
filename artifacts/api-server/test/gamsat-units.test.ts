@@ -94,3 +94,19 @@ test("a fenced JSON object parses", () => {
   assert.deepEqual(extractJsonObject('Here:\n```json\n{"a": 1, "b": [2]}\n```'), { a: 1, b: [2] });
   assert.equal(extractJsonObject("no json"), null);
 });
+
+test("questions keep their place in the unit when one before them is dropped", async () => {
+  const { cleanQuestions } = await import("../src/lib/gamsat-units.ts");
+  const raw = [...q(1), { question: "", options: [], answer_index: 0 }, ...q(2)];
+  assert.deepEqual(cleanQuestions(raw, 6).map((x) => x.position), [1, 3, 4]);
+});
+
+test("units without the figure their format is built on are refused", () => {
+  const svg = { svg: "<svg viewBox='0 0 10 10'><text>A</text></svg>" };
+  assert.equal(parseUnit("gamsat_diagram", unit({ title: "", kind: "diagram", body: "x" }, q(1))), null);
+  assert.notEqual(parseUnit("gamsat_diagram", unit({ title: "", kind: "diagram", body: "x", diagram: svg }, q(1))), null);
+  assert.equal(parseUnit("gamsat_data", unit({ title: "", kind: "prose", body: "x" }, q(2))), null);
+  assert.notEqual(parseUnit("gamsat_data", unit({ title: "", kind: "prose", body: "x", table_data: { headers: ["a"], rows: [["1"]] } }, q(2))), null);
+  assert.equal(parseUnit("gamsat_science", unit({ title: "", kind: "science", body: "x" }, q(2))), null);
+  assert.notEqual(parseUnit("gamsat_science", unit({ title: "", kind: "science", body: "x", diagram: svg }, q(2))), null);
+});

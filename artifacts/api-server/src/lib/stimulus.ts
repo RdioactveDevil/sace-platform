@@ -112,6 +112,9 @@ export function describeStimulus(s: Stimulus): string {
     s.graph ? describeGraph(s.graph) : "",
     s.diagram ? describeChemDiagram(s.diagram) : "",
     s.diagram?.caption ? `DIAGRAM: ${String(s.diagram.caption)}` : "",
+    typeof s.diagram?.svg === "string"
+      ? `DIAGRAM AS DRAWN (SVG markup; the student sees the picture, so read labels from <text> and positions from coordinates):\n${s.diagram.svg.slice(0, 12000)}`
+      : "",
     s.image_url ? `IMAGE: ${s.alt_text || "(no description)"}` : "",
   ].filter(Boolean).join("\n\n");
 }

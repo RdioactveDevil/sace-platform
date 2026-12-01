@@ -82,8 +82,12 @@ export function parseCommons(json: unknown): Candidate[] {
     const info = obj(arr(p.imageinfo)[0]);
     const meta = obj(info.extmetadata);
     const licence = licenceFrom("commons", meta);
-    const imageUrl = str(info.url);
+    // A 1600 px rendering, not the original (scans run to tens of MB); TIFFs
+    // are left out, as browsers can't show them.
+    const original = str(info.url);
+    const imageUrl = str(info.thumburl);
     const sourceUrl = str(info.descriptionurl);
+    if (/\.tiff?$/i.test(original)) return [];
     if (!licence || !/^https:\/\//.test(imageUrl) || !/^https:\/\//.test(sourceUrl)) return [];
     const fileTitle = str(p.title).replace(/^File:/, "").replace(/\.[a-z0-9]+$/i, "").replace(/_/g, " ");
     return [{
@@ -93,7 +97,7 @@ export function parseCommons(json: unknown): Candidate[] {
       creator: stripTags(str(obj(meta.Artist).value)) || undefined,
       date: stripTags(str(obj(meta.DateTimeOriginal).value)) || undefined,
       imageUrl,
-      thumbUrl: str(info.thumburl) || imageUrl,
+      thumbUrl: imageUrl.replace(/\/(\d+)px-([^/]+)$/, "/400px-$2"),
       sourceUrl,
       licence,
     }];
@@ -143,7 +147,7 @@ function searchUrl(source: CandidateSource, kind: VisualKind, theme: string, lim
   }
   if (source === "commons") {
     return "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6"
-      + `&gsrsearch=${e(`${q} filetype:bitmap`)}&gsrlimit=${limit}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=400`
+      + `&gsrsearch=${e(`${q} filetype:bitmap`)}&gsrlimit=${limit}&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=1600`
       + `&iiextmetadatafilter=${e("LicenseShortName|Artist|DateTimeOriginal|ObjectName")}`;
   }
   return `https://api.artic.edu/api/v1/artworks/search?q=${e(q)}&limit=${limit}`

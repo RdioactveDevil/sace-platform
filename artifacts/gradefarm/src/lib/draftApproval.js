@@ -43,3 +43,13 @@ export function draftForSave(draft) {
   const { passage: _passage, ...row } = draft
   return row
 }
+
+/**
+ * A live question with the draft's exact wording (`rows`, from the same
+ * subject) repeats the draft only when it is about the same stimulus: GAMSAT
+ * units reuse stems like "What does the statement imply?" across units.
+ */
+export function repeatsLiveQuestion(draft, rows) {
+  const passage = draft.passage_id || null
+  return (rows || []).some(r => (r.passage_id || null) === passage)
+}

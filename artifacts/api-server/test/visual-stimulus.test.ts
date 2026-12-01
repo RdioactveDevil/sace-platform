@@ -73,7 +73,7 @@ test("a used image lands in the review queue with its credit", async () => {
   assert.equal(p.credit, creditFor(A));
   assert.equal(p.source_url, A.sourceUrl);
   assert.equal(p.alt_text, PASS.alt_text);
-  assert.match(String(p.image_url), /^https:\/\/fake\.supabase\.co\/.+\/question-images\/gamsat\/loc-97514880\.jpg$/);
+  assert.match(String(p.image_url), /^https:\/\/fake\.supabase\.co\/.+\/question-images\/gamsat\/loc-97514880-[a-z0-9]{6,}\.jpg$/);
   assert.equal(db.tables.draft_questions.length, 2);
   assert.ok(db.tables.draft_questions.every((q) => q.status === "pending" && q.passage_id === p.id));
   assert.deepEqual(db.tables.draft_questions.map((q) => q.set_position), [1, 2]);
@@ -115,4 +115,30 @@ test("a subtopic resolves to its subject and topic names, only within its own su
   assert.deepEqual(await resolveTarget(admin, "c-1", "s-1"), { subject: "GAMSAT Section 1", topic: "Visual", subtopic: "Cartoons", curriculumId: "c-1", subtopicId: "s-1", topicCode: "s-1" });
   assert.equal(await resolveTarget(admin, "c-2", "s-1"), null);
   assert.equal(await resolveTarget(admin, "c-1", "nope"), null);
+});
+
+test("a file left behind by an earlier failed attempt doesn't block the image", async () => {
+  const db: FakeDb = { tables: {}, files: { "question-images/gamsat/loc-97514880.jpg": "stale" } };
+  const r = await useCandidate(fakeSupabase(db), A, PASS, TARGET, { fetchImpl: (async () => image()) as typeof fetch, writeUnit: twoQuestions });
+  assert.equal(r.ok, true);
+});
+
+test("use refuses an image over 15 MB before reading it, and downloads with a time limit", async () => {
+  const db: FakeDb = { tables: {} };
+  let signal: AbortSignal | undefined;
+  const big = (async (_u: string | URL, init?: RequestInit) => {
+    signal = init?.signal ?? undefined;
+    return new Response(new ReadableStream({ pull() { throw new Error("body was read"); } }), { status: 200, headers: { "content-type": "image/jpeg", "content-length": String(20 * 1024 * 1024) } });
+  }) as typeof fetch;
+  const r = await useCandidate(fakeSupabase(db), A, PASS, TARGET, { fetchImpl: big, writeUnit: twoQuestions });
+  assert.deepEqual(r, { ok: false, reason: "The image is larger than 15 MB" });
+  assert.ok(signal, "the download has an abort signal");
+});
+
+test("use refuses image formats browsers can't show", async () => {
+  const db: FakeDb = { tables: {} };
+  const tiff = (async () => new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "image/tiff" } })) as typeof fetch;
+  const r = await useCandidate(fakeSupabase(db), A, PASS, TARGET, { fetchImpl: tiff, writeUnit: twoQuestions });
+  assert.equal(r.ok, false);
+  assert.deepEqual(db.files || {}, {});
 });

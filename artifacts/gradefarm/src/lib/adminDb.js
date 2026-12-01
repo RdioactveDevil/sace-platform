@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { draftToQuestionRow, draftForSave } from './draftApproval.js'
+import { draftToQuestionRow, draftForSave, repeatsLiveQuestion } from './draftApproval.js'
 import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
@@ -57,14 +57,14 @@ export async function approveDraftQuestion(draftId, adminId) {
     throw new Error('Question text is empty; fix the draft before approving.')
   }
 
-  // Reject if the exact question text already exists in the live bank for this subject
+  // Skip the insert if the same question about the same stimulus is already live
   const { data: existing } = await supabase
     .from('questions')
-    .select('id')
+    .select('id, passage_id')
     .eq('subject', draft.subject)
     .eq('question', draft.question.trim())
-    .limit(1)
-  if (existing && existing.length > 0) {
+    .limit(50)
+  if (repeatsLiveQuestion(draft, existing)) {
     // Mark draft approved (so it doesn't clog the queue) without inserting a duplicate
     await supabase
       .from('draft_questions')
