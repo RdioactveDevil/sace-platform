@@ -35,3 +35,14 @@ test('a subject is labelled by its name alone, as written in Admin', () => {
   assert.equal(formatSubjectLabel({ name: '  Year 6 English ', stage: 'Year 6' }), 'Year 6 English')
   assert.equal(formatSubjectLabel({}), '')
 })
+
+test('GAMSAT is a cohort level', async () => {
+  const { COHORT_LEVEL_OPTIONS } = await import('./subjects.js')
+  assert.ok(COHORT_LEVEL_OPTIONS.includes('GAMSAT'))
+})
+
+test('GAMSAT names lead with GAMSAT', () => {
+  assert.equal(buildCanonicalCurriculumName('GAMSAT Section 1', 'GAMSAT'), 'GAMSAT Section 1')
+  assert.equal(buildCanonicalCurriculumName('Section 1', 'GAMSAT'), 'GAMSAT Section 1')
+  assert.equal(buildCanonicalCurriculumName('gamsat Section 3', 'GAMSAT'), 'GAMSAT Section 3')
+})

@@ -143,3 +143,13 @@ describe('examAnswerRecords', () => {
     assert.deepEqual(examAnswerRecords(null), [])
   })
 })
+
+describe('GAMSAT score band', () => {
+  const pool = Array.from({ length: 5 }, (_, i) => ({ id: `q${i}`, question: `Q${i}`, options: ['a', 'b'], answer_index: 0 }))
+  test("a GAMSAT subject's exam uses the GAMSAT score band", () => {
+    assert.equal(buildSubjectExam({ id: 'g1', name: 'GAMSAT Section 3', stage: 'GAMSAT', features: { exam_mode: true } }, pool).scoreTrack, 'gamsat')
+    const other = buildSubjectExam({ id: 'c1', name: 'Chemistry Stage 2', stage: 'Stage 2', features: { exam_mode: true } }, pool)
+    assert.ok(!('scoreTrack' in other))
+    assert.equal(other.id, 'subject-c1')
+  })
+})

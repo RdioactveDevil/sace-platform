@@ -125,7 +125,7 @@ export default function ExamSimulator({ paper: paperIn, trackId, theme = 'dark',
         const withAnswers = { ...paper, sections: paper.sections.map((s) => ({ ...s, questions: s.questions.map((q) => ({ ...q, ...(reveals[q.id] || {}) })) })) }
         const r = gradePaper(withAnswers, answers, secTimes)
         setPaper(withAnswers)
-        setInsights({ band: predictScore(trackId, r.percent), ready: readiness(r.percent), stats: out?.stats ?? null, loading: false })
+        setInsights({ band: predictScore(paper?.scoreTrack || trackId, r.percent), ready: readiness(r.percent), stats: out?.stats ?? null, loading: false })
         setMarked(true)
       })
       .catch(() => { if (alive) setMarkError(true) })
