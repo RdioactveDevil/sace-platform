@@ -18,6 +18,7 @@ import CourseScopePanel from './CourseScopePanel'
 import WrittenAnswersPanel from './WrittenAnswersPanel'
 import AdminSubjectLayout from './AdminSubjectLayout'
 import { questionStyleOptions } from '../lib/questionStyles'
+import AdminVisualFinder from './AdminVisualFinder'
 import AdminSubjectQuestions from './AdminSubjectQuestions'
 import AdminSubjectOverview from './AdminSubjectOverview'
 import AdminExamPapersTab from './AdminExamPapersTab'
@@ -1000,6 +1001,10 @@ export default function AdminCurriculumDetail({ curriculumId, profile, theme = '
     written: generating ? waitNote : <WrittenAnswersPanel curriculumId={curriculumId} topics={curriculum.topics} enabled={!!curriculum.features?.written_answers} />,
     borrowed: generating ? waitNote : <SharedQuestionsPanel curriculumId={curriculumId} />,
     resources: generating ? waitNote : <CurriculumResourcesPanel curriculumId={curriculumId} />,
+    // GAMSAT subjects only: public-domain images for Section 1 visual units.
+    ...((curriculum.level_label || '').trim() === 'GAMSAT'
+      ? { visuals: generating ? waitNote : <AdminVisualFinder curriculumId={curriculumId} topics={curriculum.topics} /> }
+      : {}),
     scope: generating ? waitNote : <CourseScopePanel curriculumId={curriculumId} />,
     features: generating ? waitNote : <FeatureSwitches curriculumId={curriculumId} name={curriculum.name} features={curriculum.features || {}} saving={featureSaving} onChange={saveFeatures} />,
     exam: generating ? waitNote : (
