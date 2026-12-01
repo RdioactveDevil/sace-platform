@@ -1,3 +1,4 @@
+import { axisScale, sanitizeY2, sanitizeRegions, sanitizeSeries, describePlotExtras } from "./science-plot";
 import { Molecule, type MoleculeToSVGOptions } from "openchemlib";
 import { sanitizeFigure } from "./figure";
 
@@ -149,13 +150,12 @@ export function sanitizeChemFigure(raw: unknown): Obj | null {
   if (f.type === "xy_plot") {
     const xRange = range(f.xRange), yRange = range(f.yRange);
     if (!xRange || !yRange) return null;
-    const series = arr(f.series).map(obj).map((s) => ({
-      kind: s.kind === "line" || s.kind === "curve" ? s.kind : "points",
-      points: arr(s.points).map(point).filter((p): p is [number, number] => !!p),
-      ...(s.label ? { label: short(s.label, 40) } : {}),
-      ...(s.dashed ? { dashed: true } : {}),
-      ...(s.arrow ? { arrow: true } : {}),
-    })).filter((s) => (s.kind === "points" ? s.points.length >= 1 : s.points.length >= 2)).slice(0, 6);
+    const xScale = axisScale(f.xScale, xRange), yScale = axisScale(f.yScale, yRange);
+    const y2 = sanitizeY2(f.y2);
+    const regions = sanitizeRegions(f.regions);
+    const series = arr(f.series)
+      .map((s) => sanitizeSeries(s, { xRange, xLog: xScale === "log", yLog: yScale === "log", y2 }))
+      .filter((s): s is Obj => s !== null).slice(0, 6);
     const hlines = arr(f.hlines).map(obj).filter((l) => isNum(l.y)).map((l) => ({ y: l.y, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
     const vlines = arr(f.vlines).map(obj).filter((l) => isNum(l.x)).map((l) => ({ x: l.x, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
     const labels = arr(f.labels).map(obj).filter((l) => isNum(l.x) && isNum(l.y) && l.text != null).map((l) => ({ x: l.x, y: l.y, text: short(l.text, 40) }));
@@ -169,6 +169,10 @@ export function sanitizeChemFigure(raw: unknown): Obj | null {
       xLabel: short(f.xLabel) ?? "", yLabel: short(f.yLabel) ?? "",
       showNumbers: f.showNumbers !== false, grid: f.grid !== false,
       series, hlines, vlines, labels, arrows,
+      ...(xScale ? { xScale } : {}),
+      ...(yScale ? { yScale } : {}),
+      ...(y2 ? { y2 } : {}),
+      ...(regions.length ? { regions } : {}),
       ...(caption ? { caption } : {}),
     };
   }
@@ -293,6 +297,7 @@ export function describeChemDiagram(diagram: unknown): string {
     arr(f.vlines).map(obj).forEach((l) => lines.push(`  Vertical line at x = ${l.x}${l.label ? ` labelled "${l.label}"` : ""}`));
     arr(f.arrows).map(obj).forEach((a) => lines.push(`  Arrow from ${JSON.stringify(a.from)} to ${JSON.stringify(a.to)}${a.text ? ` labelled "${a.text}"` : ""}`));
     arr(f.labels).map(obj).forEach((l) => lines.push(`  Label "${l.text}" at (${l.x}, ${l.y})`));
+    lines.push(...describePlotExtras(f));
   } else if (f.type === "tlc_plate") {
     lines.push(`TLC plate${isNum(f.solventFrontCm) ? `, solvent front ${f.solventFrontCm} cm from the origin` : ""}:`);
     arr(f.lanes).map(obj).forEach((l) => lines.push(`  Lane "${l.label}": spots at Rf ${arr(l.spots).join(", ") || "none"}`));
