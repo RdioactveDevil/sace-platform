@@ -191,6 +191,7 @@ So this piece is about making that human review fast, giving the reviewer better
 - **App.**
   - **New route `/review`** (behind a `ReviewerRoute`: admin or reviewer). It renders the bank board and unit review for GAMSAT subjects only.
   - **Navigation.** Admins also reach these screens from Admin. Reviewers see a "Review" item and no Admin item.
+  - **A reviewer keeps their normal student account (owner's decision).** They can still practise GAMSAT on the student side, even though they have seen the bank's questions and answers. The "Review" item is added to their usual navigation; nothing is taken away.
 
 ### Section 2 theme bank
 
