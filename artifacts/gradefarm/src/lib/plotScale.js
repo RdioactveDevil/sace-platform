@@ -11,14 +11,25 @@ export function makeScale(range, scale, [p0, p1]) {
   return (v) => p0 + ((v - a) / (b - a)) * (p1 - p0)
 }
 
-/** Ticks for a log axis: every decade inside the range, and 2–9 times each decade as minors. */
+/**
+ * Ticks for a log axis: every decade inside the range, and 2–9 times each
+ * decade as minors. A range with fewer than two decades in it labels 1, 2 and
+ * 5 times each decade instead, or every whole multiple if that's still too few,
+ * so the axis can always be read.
+ */
 export function logTicks([a, b]) {
-  const major = [], minor = []
-  for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++) {
-    const d = 10 ** e
-    if (d >= a * (1 - 1e-9) && d <= b * (1 + 1e-9)) major.push(+d.toPrecision(12))
-    for (let m = 2; m <= 9; m++) { const v = m * d; if (v > a && v < b) minor.push(+v.toPrecision(12)) }
+  const inside = (v) => v >= a * (1 - 1e-9) && v <= b * (1 + 1e-9)
+  const multiples = (ms) => {
+    const out = []
+    for (let e = Math.floor(Math.log10(a)); e <= Math.ceil(Math.log10(b)); e++) {
+      for (const m of ms) { const v = +(m * 10 ** e).toPrecision(12); if (inside(v)) out.push(v) }
+    }
+    return out
   }
+  let major = multiples([1])
+  if (major.length < 2) major = multiples([1, 2, 5])
+  if (major.length < 2) major = multiples([1, 2, 3, 4, 5, 6, 7, 8, 9])
+  const minor = multiples([2, 3, 4, 5, 6, 7, 8, 9]).filter(v => v > a && v < b && !major.includes(v))
   return { major, minor }
 }
 
@@ -30,7 +41,7 @@ export function logTicks([a, b]) {
 export function stackSeries(series) {
   const tops = {}
   return series.map(s => {
-    if (s?.kind !== 'area' || !s.stack) return s
+    if (s?.kind !== 'area' || !s.stack || !Array.isArray(s.points)) return s
     const prev = tops[s.stack]
     const points = s.points.map(([x, y], i) => [x, y + (prev?.[i]?.[1] ?? 0)])
     const base = prev ? prev.slice(0, points.length) : null

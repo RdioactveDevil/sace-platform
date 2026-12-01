@@ -8,7 +8,7 @@ import FigureView, { isDrawableFigure } from './FigureView'
 import GraphEditor from './GraphEditor'
 import { adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
-import { liveWarning } from '../lib/graphEditor'
+import { liveWarning, needsRecheck, afterRecheck, withStimulusDiagram } from '../lib/graphEditor'
 import { skillListForSubject } from '../lib/gamsatSkills'
 import { toggleSkill, MAX_SKILLS } from '../lib/skillChips'
 import { Check, X } from 'lucide-react'
@@ -72,7 +72,7 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
   // Graph editing: which graph is open, the figure the editor last produced,
   // whether a graph changed since the answers were last re-checked, and the re-check.
   const [graphEdit,      setGraphEdit]      = useState(null)   // { target: 'question'|'stimulus', figure }
-  const [graphChanged,   setGraphChanged]   = useState(false)
+  const [changedGraphs,  setChangedGraphs]  = useState(() => new Set())   // see needsRecheck
   const [recheck,        setRecheck]        = useState(null)   // { loading } | { results } | { error }
   const [actionOk,       setActionOk]       = useState(null)
 
@@ -135,7 +135,9 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     setActionOk(null)
   }, [filterStatus])
 
-  const resetGraph = () => { setGraphEdit(null); setGraphChanged(false); setRecheck(null) }
+  // Closing the editor or moving to another question keeps the record of changed graphs.
+  const resetGraph = () => { setGraphEdit(null); setRecheck(null) }
+  const markChanged = (key) => setChangedGraphs(prev => new Set(prev).add(key))
 
   const openDraft = (draft) => {
     resetGraph()
@@ -154,7 +156,7 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     if (graphEdit.target === 'question') {
       setEditState(prev => ({ ...prev, diagram: { ...(prev.diagram || {}), figure: graphEdit.figure } }))
       setGraphEdit(null)
-      setGraphChanged(true)
+      markChanged(`d:${editState.id}`)
       return
     }
     const passage = editState.passage
@@ -164,8 +166,10 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
       if (live > 0 && !(await confirmDialog(liveWarning(live), { title: 'Change this graph?', confirm: 'Save graph' }))) return
       const r = await adminApiPost(`/api/admin/passages/${passage.id}/diagram`, { figure: graphEdit.figure, caption: passage.diagram?.caption })
       setEditState(prev => ({ ...prev, passage: { ...prev.passage, diagram: r.diagram } }))
+      setDrafts(prev => withStimulusDiagram(prev, passage.id, r.diagram))
+      setSelected(prev => (prev ? withStimulusDiagram([prev], passage.id, r.diagram)[0] : prev))
       setGraphEdit(null)
-      setGraphChanged(true)
+      markChanged(`p:${passage.id}`)
     } catch (e) {
       setActionError(`Couldn't save the graph: ${e?.message || 'unknown error'}`)
     } finally {
@@ -173,13 +177,18 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     }
   }
 
+  // Save the question first, so the checker sees the graph as it is now, then
+  // re-check the whole unit (or just this question when it has no stimulus).
   const runRecheck = async () => {
-    if (!editState?.passage?.id) return
+    if (!editState) return
     setRecheck({ loading: true })
     try {
-      const r = await adminApiPost(`/api/admin/passages/${editState.passage.id}/recheck`, {})
-      setRecheck({ results: r.results || [] })
-      setGraphChanged(false)
+      await upsertDraftQuestion(editState)
+      const passageId = editState.passage?.id || null
+      const r = await adminApiPost(passageId ? `/api/admin/passages/${passageId}/recheck` : `/api/admin/drafts/${editState.id}/recheck`, {})
+      const results = r.results || []
+      setRecheck({ results })
+      setChangedGraphs(prev => afterRecheck(prev, { passageId, ids: [editState.id, ...results.map(x => x.id)] }))
     } catch (e) {
       setRecheck({ error: e?.message || 'Re-check failed' })
     }
@@ -227,7 +236,8 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
   }
 
   const handleApprove = async (draftId) => {
-    if (graphChanged && !(await confirmDialog("You changed a graph and haven't re-checked the answers. Approve anyway?", { title: 'Approve without re-checking?', confirm: 'Approve anyway' }))) return
+    const target = (editState && String(editState.id) === String(draftId)) ? editState : drafts.find(d => String(d.id) === String(draftId))
+    if (target && needsRecheck(changedGraphs, { id: target.id, passage_id: target.passage_id || target.passage?.id }) && !(await confirmDialog("You changed a graph and haven't re-checked the answers. Approve anyway?", { title: 'Approve without re-checking?', confirm: 'Approve anyway' }))) return
     setSaving(true)
     setActionError(null)
     setActionOk(null)
@@ -499,20 +509,13 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
               <span style={fieldLabel}>Stimulus{editState.set_position ? ` · question ${editState.set_position} of its unit` : ''}</span>
               <PassageView passage={editState.passage} theme={theme} position={editState.set_position} />
               {isDrawableFigure(editState.passage.diagram?.figure) && graphEdit?.target !== 'stimulus' && (
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                  <button type="button" style={btn('secondary', saving)} disabled={saving}
-                    onClick={() => setGraphEdit({ target: 'stimulus', figure: editState.passage.diagram.figure })}>Edit graph</button>
-                  <button type="button" style={btn('secondary', !!recheck?.loading)} disabled={!!recheck?.loading} onClick={runRecheck}>
-                    {recheck?.loading ? 'Re-checking…' : 'Re-check answers'}
-                  </button>
-                </div>
+                <button type="button" style={{ ...btn('secondary', saving), marginTop: 8 }} disabled={saving}
+                  onClick={() => setGraphEdit({ target: 'stimulus', figure: editState.passage.diagram.figure })}>Edit graph</button>
               )}
               {graphEdit?.target === 'stimulus' && (
                 <GraphPanel graphEdit={graphEdit} setGraphEdit={setGraphEdit} onApply={applyGraph} saving={saving} theme={theme}
                   applyLabel="Save stimulus graph" />
               )}
-              {recheck?.error && <div role="alert" style={note('danger')}>{recheck.error}</div>}
-              {recheck?.results && <RecheckResults results={recheck.results} currentId={editState.id} />}
             </div>
           )}
 
@@ -530,6 +533,20 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
                     onClick={() => setGraphEdit({ target: 'question', figure: editState.diagram.figure })}>Edit graph</button>
                 </>
               )}
+            </div>
+          )}
+
+          {/* Re-check the answers against the graphs as they are now */}
+          {(isDrawableFigure(editState.passage?.diagram?.figure) || isDrawableFigure(editState.diagram?.figure)) && (
+            <div>
+              {needsRecheck(changedGraphs, { id: editState.id, passage_id: editState.passage_id || editState.passage?.id }) && (
+                <div style={{ ...note('info'), marginBottom: 6 }}>A graph changed. Re-check the answers before approving.</div>
+              )}
+              <button type="button" style={btn('secondary', !!recheck?.loading || saving)} disabled={!!recheck?.loading || saving} onClick={runRecheck}>
+                {recheck?.loading ? 'Re-checking…' : editState.passage ? 'Re-check answers in this unit' : 'Re-check answer'}
+              </button>
+              {recheck?.error && <div role="alert" style={{ ...note('danger'), marginTop: 6 }}>{recheck.error}</div>}
+              {recheck?.results && <RecheckResults results={recheck.results} currentId={editState.id} />}
             </div>
           )}
 

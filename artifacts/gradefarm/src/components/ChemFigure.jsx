@@ -117,7 +117,10 @@ export function XYPlot({ fig, c }) {
   const yDecimals = Math.max(0, ...yt.map(v => (String(v).split('.')[1] || '').length))
   const yFmt = (v) => (yLog ? fmt(v) : v.toFixed(Math.min(yDecimals, 4)))
   const y2t = y2 ? (y2Log ? logTicks(y2.range).major : ticks(y2.range[0], y2.range[1], niceStep(y2.range[1] - y2.range[0]))) : []
-  const series = stackSeries(list(fig.series).map(s => (s && Array.isArray(s.points) ? { ...s, points: s.points.slice(0, 200) } : s)))
+  const series = stackSeries(list(fig.series).filter(s => s && typeof s === 'object').map(s => (Array.isArray(s.points) ? { ...s, points: s.points.slice(0, 200) } : s)))
+  // Point and bar series have no line end to label, so a labelled one gets a legend entry.
+  const legend = series.map((s, i) => ({ s, i })).filter(({ s }) => s.label && (s.kind === 'points' || s.kind === 'bar'))
+  const barShade = (i) => 0.12 + 0.14 * (i % 3)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: 360 }} role="img" aria-label={fig.caption || `Graph of ${str(fig.yLabel)} against ${str(fig.xLabel)}`}>
       {xm.map(v => <line key={`xm${v}`} x1={X(v)} y1={T} x2={X(v)} y2={B} stroke={c.grid} strokeWidth={0.5} opacity={0.6} />)}
@@ -166,16 +169,17 @@ export function XYPlot({ fig, c }) {
         const p = order.map(j => [X(raw[j][0]), YS(raw[j][1])])
         if (!p.length) return null
         const dash = s.dash ? dashArray(s.dash) : (s.dashed ? '6 4' : undefined)
+        const errorBars = Array.isArray(s.errors) ? order.map((j, k) => {
+          const e = s.errors[j]; if (!(e > 0)) return null
+          const top = YS(raw[j][1] + e), bot = YS(Math.max(raw[j][1] - e, yLog ? yr[0] : -Infinity))
+          return <g key={`e${k}`}><line x1={p[k][0]} y1={top} x2={p[k][0]} y2={bot} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={top} x2={p[k][0] + 4} y2={top} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={bot} x2={p[k][0] + 4} y2={bot} stroke={c.text} strokeWidth={1} /></g>
+        }) : null
         const marks = (s.marker && s.marker !== 'none') ? p.map(([x, y], j) => <Marker key={`m${j}`} kind={s.marker} x={x} y={y} r={3.6} c={c} />) : null
         if (s.kind === 'points') {
           if (!s.marker && !s.sizes && !s.errors) return <g key={`s${i}`}>{p.map(([x, y], j) => <circle key={j} cx={x} cy={y} r={3.6} fill={c.text} />)}</g>
           return (
             <g key={`s${i}`}>
-              {Array.isArray(s.errors) && order.map((j, k) => {
-                const e = s.errors[j]; if (!(e > 0)) return null
-                const top = YS(raw[j][1] + e), bot = YS(Math.max(raw[j][1] - e, yLog ? yr[0] : -Infinity))
-                return <g key={`e${k}`}><line x1={p[k][0]} y1={top} x2={p[k][0]} y2={bot} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={top} x2={p[k][0] + 4} y2={top} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={bot} x2={p[k][0] + 4} y2={bot} stroke={c.text} strokeWidth={1} /></g>
-              })}
+              {errorBars}
               {p.map(([x, y], k) => <Marker key={k} kind={s.marker || 'circle'} x={x} y={y} r={Array.isArray(s.sizes) ? 3 + 2 * s.sizes[order[k]] : 3.6} c={c} hollow={Array.isArray(s.sizes)} />)}
             </g>
           )
@@ -185,7 +189,7 @@ export function XYPlot({ fig, c }) {
           const gap = xs.slice(1).reduce((m, x, j) => Math.min(m, x - xs[j]), Infinity)
           const w = Math.max(4, Math.min(40, (Number.isFinite(gap) ? gap : 40) * 0.6))
           const base = YS(yLog && s.axis !== 'right' ? yr[0] : Math.max(0, (s.axis === 'right' && y2 ? y2.range[0] : yr[0])))
-          return <g key={`s${i}`}>{p.map(([x, y], j) => <rect key={j} x={x - w / 2} y={Math.min(y, base)} width={w} height={Math.abs(base - y)} fill={c.text} fillOpacity={0.18} stroke={c.text} strokeWidth={1} />)}</g>
+          return <g key={`s${i}`}>{p.map(([x, y], j) => <rect key={j} x={x - w / 2} y={Math.min(y, base)} width={w} height={Math.abs(base - y)} fill={c.text} fillOpacity={legend.length > 1 ? barShade(i) : 0.18} stroke={c.text} strokeWidth={1} />)}{errorBars}</g>
         }
         if (p.length < 2) return null
         let d
@@ -201,12 +205,30 @@ export function XYPlot({ fig, c }) {
           <g key={`s${i}`}>
             {fillPath && <path d={fillPath} fill={c.text} fillOpacity={0.1 + 0.08 * (i % 3)} stroke="none" />}
             <path d={d} fill="none" stroke={c.text} strokeWidth={1.6} strokeDasharray={dash} />
+            {errorBars}
             {marks}
             {s.arrow && <Arrowhead at={end} from={before} c={{ stroke: c.text }} />}
             {s.label && <Text chem c={c} x={Math.min(end[0] + 6, R)} y={Math.max(end[1] - 12, T + 6)} anchor={end[0] > R - 80 ? 'end' : 'start'} size={12}>{str(s.label)}</Text>}
           </g>
         )
       })}
+
+      {legend.length > 0 && (
+        <g>
+          <rect x={R - 128} y={T + 4} width={124} height={8 + 16 * legend.length} fill={c.bg} stroke={c.grid} strokeWidth={0.8} />
+          {legend.map(({ s, i }, k) => {
+            const y = T + 16 + 16 * k
+            return (
+              <g key={`lg${i}`}>
+                {s.kind === 'bar'
+                  ? <rect x={R - 120} y={y - 5} width={12} height={10} fill={c.text} fillOpacity={legend.length > 1 ? barShade(i) : 0.18} stroke={c.text} strokeWidth={1} />
+                  : <Marker kind={s.marker || 'circle'} x={R - 114} y={y} r={3.6} c={c} hollow={Array.isArray(s.sizes)} />}
+                <Text chem c={c} x={R - 102} y={y} anchor="start" size={11}>{str(s.label, 18)}</Text>
+              </g>
+            )
+          })}
+        </g>
+      )}
 
       {list(fig.arrows).map((a, i) => {
         const f = pt(a?.from), t = pt(a?.to)

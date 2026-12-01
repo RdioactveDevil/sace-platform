@@ -102,7 +102,8 @@ export function MultiPanel({ fig, c, render }) {
 }
 
 export function BoxPlot({ fig, c }) {
-  const groups = list(fig.groups)
+  if (!Array.isArray(fig.yRange) || !(fig.yRange[1] > fig.yRange[0])) return null
+  const groups = list(fig.groups).filter(g => g && [g.min, g.q1, g.median, g.q3, g.max].every(Number.isFinite))
   const W = 460, H = 310, L = 60, R = W - 20, T0 = 18, B0 = H - 48
   const Y = makeScale(fig.yRange, 'linear', [B0, T0])
   const step = (fig.yRange[1] - fig.yRange[0]) / 5
@@ -157,6 +158,7 @@ export function Heatmap({ fig, c }) {
 
 export function Radar({ fig, c }) {
   const axes = list(fig.axes), n = axes.length, range = fig.range
+  if (n < 3 || !Array.isArray(range) || !(range[1] > range[0])) return null
   const W = 460, H = 380, cx = W / 2, cy = 180, r = 130
   const rings = [0.2, 0.4, 0.6, 0.8, 1].map(t => range[0] + t * (range[1] - range[0]))
   return (
@@ -167,7 +169,7 @@ export function Radar({ fig, c }) {
         const e = radarXY(range[1], i, n, range, r, cx, cy), l = radarXY(range[1], i, n, range, r + 18, cx, cy)
         return <g key={`a${i}`}><line x1={cx} y1={cy} x2={e.x} y2={e.y} stroke={c.stroke} strokeWidth={0.9} /><T c={c} x={l.x} y={l.y} anchor={Math.abs(l.x - cx) < 4 ? 'middle' : l.x > cx ? 'start' : 'end'} size={11} weight={600}>{a}</T></g>
       })}
-      {list(fig.series).map((s, k) => {
+      {list(fig.series).filter(s => Array.isArray(s?.values)).map((s, k) => {
         const pts = s.values.map((v, i) => radarXY(v, i, n, range, r, cx, cy))
         return <g key={`s${k}`}><polygon points={pts.map(p => `${p.x},${p.y}`).join(' ')} fill={c.text} fillOpacity={k === 0 ? 0.06 : 0} stroke={c.text} strokeWidth={1.8} strokeDasharray={DASHES[k % DASHES.length]} />{pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={2.8} fill={c.text} />)}</g>
       })}

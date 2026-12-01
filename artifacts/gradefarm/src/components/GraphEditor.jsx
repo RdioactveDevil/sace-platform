@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import FigureView from './FigureView'
 import { adminApiPost } from '../lib/adminApi'
 import { ui, chip, btn, note, FONT_B } from '../lib/adminUi'
-import { parsePointsTable, formatPointsTable, setAt } from '../lib/graphEditor'
+import { parsePointsTable, formatPointsTable, setAt, parseFigureJson, latestOnly } from '../lib/graphEditor'
 
 // The review queue's graph editor: a form for each figure type, an Advanced
 // tab with the raw figure, and a live preview drawn exactly as students see
 // it. The preview goes through the server (/api/admin/figures/preview), which
 // checks the figure and computes model curves; onChange receives that checked
-// figure, or null while the graph can't be drawn.
+// figure, or null while an edit is still being checked or the graph can't be
+// drawn, so whoever saves it never saves a figure from before the last edit.
 
 const MODELS = {
   hill: ['bottom', 'top', 'ec50', 'n'],
@@ -190,25 +191,41 @@ export default function GraphEditor({ figure, onChange, theme = 'dark' }) {
   const [json, setJson] = useState(() => JSON.stringify(figure || {}, null, 2))
   const [jsonError, setJsonError] = useState('')
   const [preview, setPreview] = useState({ figure: null, error: '' })
+  const [jsonDirty, setJsonDirty] = useState(false)
   const [panel, setPanel] = useState(null)
   const timer = useRef(null)
+  const seq = useRef(latestOnly())
+  const emit = useRef(onChange)
+  emit.current = onChange
+
+  useEffect(() => () => seq.current.cancel(), [])
 
   useEffect(() => {
     clearTimeout(timer.current)
     timer.current = setTimeout(async () => {
+      const id = seq.current.next()
       try {
         const r = await adminApiPost('/api/admin/figures/preview', { figure: draft })
+        if (!seq.current.isLatest(id)) return
         setPreview({ figure: r.figure, error: '' })
-        onChange?.(r.figure)
+        emit.current?.(r.figure)
       } catch (e) {
+        if (!seq.current.isLatest(id)) return
         setPreview({ figure: null, error: e.message || "This graph can't be drawn" })
-        onChange?.(null)
+        emit.current?.(null)
       }
     }, 400)
     return () => clearTimeout(timer.current)
-  }, [draft]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft])
 
-  const update = (next) => { setDraft(next); setJson(JSON.stringify(next, null, 2)) }
+  // Every edit makes the graph "being checked" at once, so Apply can't use the figure from before it.
+  const update = (next) => {
+    seq.current.cancel()
+    setDraft(next)
+    setJson(JSON.stringify(next, null, 2))
+    setJsonDirty(false)
+    emit.current?.(null)
+  }
   const set = (path, value) => update(setAt(draft, path, value))
 
   if (panel != null) {
@@ -217,7 +234,7 @@ export default function GraphEditor({ figure, onChange, theme = 'dark' }) {
       <div>
         <button type="button" style={btn('secondary')} onClick={() => setPanel(null)}>← Back to the whole figure</button>
         <div style={{ marginTop: 8 }}>
-          <GraphEditor figure={p?.figure} theme={theme} onChange={(f) => { if (f) set(['panels', panel, 'figure'], f) }} />
+          <GraphEditor figure={p?.figure} theme={theme} onChange={(f) => { if (f) set(['panels', panel, 'figure'], f); else emit.current?.(null) }} />
         </div>
       </div>
     )
@@ -227,7 +244,11 @@ export default function GraphEditor({ figure, onChange, theme = 'dark' }) {
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontFamily: FONT_B }}>
       <div style={{ flex: '1 1 320px', minWidth: 0 }}>
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
-          <button type="button" style={chip(tab === 'form')} onClick={() => setTab('form')}>Form</button>
+          <button type="button" style={chip(tab === 'form')} onClick={() => {
+            // Leaving Advanced drops JSON that was never applied.
+            if (jsonDirty) { setJson(JSON.stringify(draft, null, 2)); setJsonDirty(false); setJsonError(''); emit.current?.(preview.figure) }
+            setTab('form')
+          }}>Form</button>
           <button type="button" style={chip(tab === 'advanced')} onClick={() => { setJson(JSON.stringify(draft, null, 2)); setTab('advanced') }}>Advanced</button>
         </div>
         {tab === 'form' ? (
@@ -238,10 +259,14 @@ export default function GraphEditor({ figure, onChange, theme = 'dark' }) {
         ) : (
           <div>
             <textarea rows={16} style={{ ...ui.input, width: '100%', fontFamily: 'ui-monospace, monospace', fontSize: 12 }} value={json}
-              onChange={e => setJson(e.target.value)} />
+              onChange={e => { setJson(e.target.value); setJsonDirty(true); emit.current?.(null) }} />
             {jsonError && <div style={note('danger')}>{jsonError}</div>}
+            {jsonDirty && !jsonError && <div style={note('info')}>Press Apply to use this JSON.</div>}
             <button type="button" style={btn('secondary')} onClick={() => {
-              try { const v = JSON.parse(json); setJsonError(''); setDraft(v) } catch (e) { setJsonError(`Not valid JSON: ${e.message}`) }
+              const r = parseFigureJson(json)
+              if (r.error) { setJsonError(r.error); return }
+              setJsonError('')
+              update(r.figure)
             }}>Apply</button>
           </div>
         )}
