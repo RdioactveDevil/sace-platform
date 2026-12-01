@@ -28,6 +28,7 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
   private returning = false;
   private sort: { col: string; asc: boolean } | null = null;
   private max: number | null = null;
+  private skip = 0;
   private one: "single" | "maybe" | null = null;
 
   constructor(private db: FakeDb, private table: string) {}
@@ -61,6 +62,7 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
   }
   order(col: string, opts?: { ascending?: boolean }) { this.sort = { col, asc: opts?.ascending !== false }; return this; }
   limit(n: number) { this.max = n; return this; }
+  range(from: number, to: number) { this.skip = from; this.max = to - from + 1; return this; }
 
   private run() {
     const all = this.rows();
@@ -95,6 +97,7 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
       const { col, asc } = this.sort;
       out.sort((a, b) => cmp(a[col], b[col]) * (asc ? 1 : -1));
     }
+    if (this.skip) out = out.slice(this.skip);
     if (this.max != null) out = out.slice(0, this.max);
     return { data: out, error: null };
   }
