@@ -15,6 +15,8 @@ export interface FakeDb {
   /** Columns that together must be unique per table (a duplicate insert fails with 23505). */
   keys?: Record<string, string[]>;
   users?: Record<string, { email: string }>;
+  /** Storage objects by "<bucket>/<path>". */
+  files?: Record<string, unknown>;
 }
 
 const cmp = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
@@ -111,9 +113,30 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
   }
 }
 
+/** Storage objects the fake holds, as "<bucket>/<path>" keys (FakeDb.files). */
+function fakeStorage(db: FakeDb) {
+  const files = (db.files ??= {});
+  return {
+    from: (bucket: string) => ({
+      upload: async (path: string, body: unknown) => {
+        const key = `${bucket}/${path}`;
+        if (key in files) return { data: null, error: { message: "The resource already exists" } };
+        files[key] = body;
+        return { data: { path }, error: null };
+      },
+      remove: async (paths: string[]) => {
+        for (const p of paths) delete files[`${bucket}/${p}`];
+        return { data: paths, error: null };
+      },
+      getPublicUrl: (path: string) => ({ data: { publicUrl: `https://fake.supabase.co/storage/v1/object/public/${bucket}/${path}` } }),
+    }),
+  };
+}
+
 export function fakeSupabase(db: FakeDb): SupabaseClient {
   return {
     from: (table: string) => new Query(db, table),
+    storage: fakeStorage(db),
     // claim_email: take a (kind, ref, recipient) once, as the real function does for fresh rows.
     rpc: async (fn: string, a: { p_kind: string; p_ref_id: string; p_recipient_id: string }) => {
       if (fn !== "claim_email") return { data: null, error: { message: `fake: rpc ${fn} unsupported` } };

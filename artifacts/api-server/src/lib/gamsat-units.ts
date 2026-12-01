@@ -113,6 +113,20 @@ const validQuestion = (q: RawQ): boolean =>
   Array.isArray(q.options) && q.options.length >= 2 && q.options.every((o) => typeof o === "string") &&
   Number.isInteger(q.answer_index) && (q.answer_index as number) >= 0 && (q.answer_index as number) < q.options.length;
 
+/** Well-formed multiple-choice questions from model output, at most `max`. */
+export function cleanQuestions(raw: unknown, max: number): PassageQuestion[] {
+  return (Array.isArray(raw) ? raw : [])
+    .filter((q): q is RawQ => !!q && typeof q === "object")
+    .filter(validQuestion)
+    .slice(0, max)
+    .map((q) => ({
+      ...q,
+      question: String(q.question).trim(),
+      solution: typeof q.solution === "string" ? q.solution : undefined,
+      difficulty: Number.isInteger(q.difficulty) ? Math.min(5, Math.max(1, q.difficulty as number)) : 3,
+    })) as unknown as PassageQuestion[];
+}
+
 /** A unit from the model's output, or null when it doesn't fit the style. */
 export function parseUnit(style: GamsatStyle, raw: string): GamsatUnit | null {
   const spec = SPECS[style];
@@ -121,16 +135,7 @@ export function parseUnit(style: GamsatStyle, raw: string): GamsatUnit | null {
   const stimulus = sanitizeStimulus(o.stimulus);
   if (!stimulus || !spec.kinds.includes(stimulus.kind)) return null;
   if ((stimulus.parts?.length || 0) < spec.minParts) return null;
-  const questions = (Array.isArray(o.questions) ? o.questions : [])
-    .filter((q): q is RawQ => !!q && typeof q === "object")
-    .filter(validQuestion)
-    .slice(0, spec.maxQ)
-    .map((q) => ({
-      ...q,
-      question: String(q.question).trim(),
-      solution: typeof q.solution === "string" ? q.solution : undefined,
-      difficulty: Number.isInteger(q.difficulty) ? Math.min(5, Math.max(1, q.difficulty as number)) : 3,
-    })) as unknown as PassageQuestion[];
+  const questions = cleanQuestions(o.questions, spec.maxQ);
   if (style === "gamsat_debate" && questions.some((q) => JSON.stringify(q.options) !== JSON.stringify(questions[0].options))) return null;
   if (!questions.length) return null;
   return { stimulus, questions };
