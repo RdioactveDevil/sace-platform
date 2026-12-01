@@ -16,6 +16,7 @@
 
 import { THEMES } from '../lib/theme'
 import { XYPlot, TLCPlate, FlowChart, Apparatus, Particles, ChemString } from './ChemFigure'
+import { Ternary, Nomogram, MultiPanel, BoxPlot, Heatmap, Radar } from './ScienceFigures'
 import { labelPlain } from '../lib/chemText'
 
 const GOLD = 'var(--t-accent)'
@@ -265,7 +266,7 @@ function BarChart({ fig, c }) {
 
 /** True when a spec has something FigureView can draw. */
 export function isDrawableFigure(fig) {
-  return !!fig && typeof fig === 'object' && ['geometry', 'number_line', 'bar_chart', 'xy_plot', 'tlc_plate', 'flow_chart', 'apparatus', 'particles'].includes(fig.type)
+  return !!fig && typeof fig === 'object' && ['geometry', 'number_line', 'bar_chart', 'xy_plot', 'tlc_plate', 'flow_chart', 'apparatus', 'particles', 'ternary', 'nomogram', 'multi_panel', 'box_plot', 'heatmap', 'radar'].includes(fig.type)
 }
 
 export default function FigureView({ figure, theme = 'dark' }) {
@@ -288,5 +289,11 @@ export default function FigureView({ figure, theme = 'dark' }) {
   if (figure.type === 'flow_chart') return <FlowChart fig={figure} c={c} />
   if (figure.type === 'apparatus') return <Apparatus fig={figure} c={c} />
   if (figure.type === 'particles') return <Particles fig={figure} c={c} />
+  if (figure.type === 'ternary') return <Ternary fig={figure} c={c} />
+  if (figure.type === 'nomogram') return <Nomogram fig={figure} c={c} />
+  if (figure.type === 'multi_panel') return <MultiPanel fig={figure} c={c} render={(f) => <FigureView figure={f} theme={theme} />} />
+  if (figure.type === 'box_plot') return <BoxPlot fig={figure} c={c} />
+  if (figure.type === 'heatmap') return <Heatmap fig={figure} c={c} />
+  if (figure.type === 'radar') return <Radar fig={figure} c={c} />
   return <BarChart fig={figure} c={c} />
 }
