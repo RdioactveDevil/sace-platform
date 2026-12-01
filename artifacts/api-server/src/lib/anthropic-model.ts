@@ -46,3 +46,10 @@ export const CLAUDE_MARK_MODEL = process.env.AI_MARK_MODEL || "claude-sonnet-5-5
  * AI_MARKED_GEN_MODEL.
  */
 export const CLAUDE_MARKED_GEN_MODEL = process.env.AI_MARKED_GEN_MODEL || "claude-opus-5-5";
+
+/**
+ * Model for passages, GAMSAT units and their questions. Long-form stimulus
+ * writing is where quality is the point, so this defaults to a stronger model
+ * than the bank's standalone-question model. Override with AI_PASSAGE_MODEL.
+ */
+export const CLAUDE_PASSAGE_MODEL = process.env.AI_PASSAGE_MODEL || "claude-opus-5-5";

@@ -29,12 +29,8 @@ export async function topicQuestionStyle(admin: SupabaseClient, topicId: string 
   return (data as { question_style?: string } | null)?.question_style === "passage" ? "passage" : "standard";
 }
 
-/**
- * Model for passages and their questions. Passages are long-form writing where
- * quality is the point, so this defaults to a stronger model than the bank's
- * standalone-question model. Override with AI_PASSAGE_MODEL.
- */
-export const CLAUDE_PASSAGE_MODEL = process.env.AI_PASSAGE_MODEL || "claude-opus-5-5";
+import { CLAUDE_PASSAGE_MODEL } from "./anthropic-model";
+export { CLAUDE_PASSAGE_MODEL };
 
 /** Exam-realistic length for a passage, by cohort. */
 export function passageLengthTarget(levelLabel?: string): { minWords: number; maxWords: number; poemLines: [number, number] } {

@@ -62,3 +62,18 @@ export function extractJsonArray(text = ""): unknown[] {
   if (start === -1 || end <= start) return [];
   return tryParseArray(text.slice(start, end + 1)) ?? [];
 }
+
+/** Extract a JSON object from arbitrary model output (code fences allowed), repairing LaTeX escapes; null if none. */
+export function extractJsonObject(text = ""): Record<string, unknown> | null {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  const slice = text.slice(start, end + 1);
+  for (const candidate of [repairLatexJson(slice), slice]) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    } catch {}
+  }
+  return null;
+}
