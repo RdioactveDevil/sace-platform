@@ -13,6 +13,7 @@ import { filterVerifiedQuestions } from "./verify-question";
 import { chemPromptLines, attachChemFigures } from "./chem-figures";
 import { sanitizeStimulus, describeStimulus, type Stimulus, type StimulusKind } from "./stimulus";
 import type { PassageQuestion } from "./passages";
+import { scienceFigurePromptLines } from "./figure-schema-prompt";
 import { cleanSkills, skillSection, skillPromptList, type SkillSection } from "./gamsat-skills";
 
 export const GAMSAT_STYLES = ["gamsat_text", "gamsat_compare", "gamsat_short", "gamsat_debate", "gamsat_diagram", "gamsat_data", "gamsat_science"] as const;
@@ -75,11 +76,13 @@ const FORMAT: Record<GamsatStyle, string[]> = {
     "Questions: 1–3, needing the diagram to answer.",
   ],
   gamsat_data: [
-    "Stimulus: kind prose, a social-science text (article extract, study summary or abstract, 150–400 words) and table_data { \"headers\": [...], \"rows\": [[...]], \"caption\": \"…\" } with the study's results.",
+    "Stimulus: kind prose, a social-science text (article extract, study summary or abstract, 150–400 words) and the study's results, as table_data { \"headers\": [...], \"rows\": [[...]], \"caption\": \"…\" } or as a chart in diagram (schema below).",
+    ...scienceFigurePromptLines(),
     "Questions: 2–5; some on the argument, some needing the table, at least one needing both.",
   ],
   gamsat_science: [
-    "Stimulus: kind science. The body describes an experiment, observation or model (120–350 words). Add at least one of: table_data { \"headers\", \"rows\", \"caption\" }; graph (a function graph: { \"functions\": [{ \"expr\": \"…\" }], \"points\": [{ \"x\", \"y\", \"label\"? }], \"xRange\": [a, b], \"yRange\": [c, d], \"xLabel\"?, \"yLabel\"? }); or diagram { \"svg\": \"<svg …>…</svg>\", \"caption\": \"…\" }.",
+    "Stimulus: kind science. The body describes an experiment, observation or model (120–350 words). Add at least one of: table_data { \"headers\", \"rows\", \"caption\" }; a chart in diagram (schema below); or a drawn diagram { \"svg\": \"<svg …>…</svg>\", \"caption\": \"…\" }. Prefer a chart for measured data or a curve.",
+    ...scienceFigurePromptLines(),
     "Every question must be answerable without a calculator: choose numbers that can be worked by hand or estimated, and use answer options far enough apart to be told apart by estimation.",
     "Questions: 2–6; at least one question must need the data in the stimulus, not only background knowledge. Recall alone should never be enough.",
   ],
@@ -141,7 +144,7 @@ export function cleanQuestions(raw: unknown, max: number, section?: SkillSection
 /** The figure a format is built on: a drawn diagram, a data table, or any table, graph or diagram for science. */
 function hasRequiredFigure(style: GamsatStyle, s: Stimulus): boolean {
   if (style === "gamsat_diagram") return typeof s.diagram?.svg === "string";
-  if (style === "gamsat_data") return !!s.table_data;
+  if (style === "gamsat_data") return !!(s.table_data || s.diagram?.figure);
   if (style === "gamsat_science") return !!(s.table_data || s.graph || s.diagram);
   return true;
 }
