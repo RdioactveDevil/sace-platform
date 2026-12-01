@@ -24,7 +24,7 @@ The question-type inventory comes from the six official ACER practice booklets i
 ## Non-goals (this project)
 
 - The advanced graph engine (multi-axis, log, ternary, spectra, nomogram-like charts). Second project.
-- Molecule structure drawings (skeletal formulas; Haworth, Fischer and Newman projections; resonance structures). Second project.
+- Haworth, Fischer and Newman projections and resonance structures. Second project. (Skeletal and full structural formulas already exist: chemistry questions write SMILES and the server draws them in `lib/chem-figures.ts`. Section 3 units use that now.)
 - The `/gamsat` and `/medicine` landing pages, pricing, and adult-friendly onboarding.
 - UCAT.
 - Ingesting the Drive materials as questions.
