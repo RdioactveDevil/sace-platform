@@ -23,6 +23,8 @@ export type PassageQuestion = {
   graph?: Record<string, unknown> | null;
   // Place in its unit as the model wrote it (1-based); see insertPassageSets.
   position?: number;
+  // Check results shown in the review queue (draft_questions.checks); drafts only.
+  checks?: { answer: { verdict: string; explanation: string } | null; exam: { score: number; flags: string[]; note: string } | null };
   // Skill ids (gamsat-skills.ts); GAMSAT questions only.
   skills?: string[];
 };
@@ -283,13 +285,19 @@ export async function insertPassageSets(
           }
         : {
             ...common,
+            ...(q.checks ? { checks: q.checks } : {}),
             source: "ai_generated",
             topic_code: target.topicCode ?? null,
             solution: q.solution || null,
             status: "pending",
           };
     });
-    const { error: qErr } = await admin.from(target.table).insert(rows);
+    let { error: qErr } = await admin.from(target.table).insert(rows);
+    // Before migration 20261201000003 adds draft_questions.checks, save without it.
+    if (qErr && /checks/.test(qErr.message) && rows.some((r) => "checks" in r)) {
+      for (const r of rows) delete (r as Record<string, unknown>).checks;
+      ({ error: qErr } = await admin.from(target.table).insert(rows));
+    }
     if (qErr) {
       // Don't leave a stimulus with no questions behind (or, for a finder
       // image, one that marks the image as used).
