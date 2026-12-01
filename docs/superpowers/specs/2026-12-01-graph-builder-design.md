@@ -1,6 +1,6 @@
 # Graph builder: design
 
-Status: draft for owner approval · 2026-12-01 · Piece 2 of 5 in the GAMSAT practice plan (skill tags ✓ → **graph builder** → filling the banks → full mock → feedback dashboard).
+Status: approved by owner · 2026-12-01 · Piece 2 of 5 in the GAMSAT practice plan (skill tags ✓ → **graph builder** → filling the banks → full mock → feedback dashboard).
 
 ## Intent
 
