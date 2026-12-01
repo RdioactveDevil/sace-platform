@@ -124,3 +124,22 @@ test('a live question with the same wording only repeats a draft about the same 
   assert.equal(repeatsLiveQuestion(BASE, [{ id: 'x', passage_id: 'p-1' }]), false)
   assert.equal(repeatsLiveQuestion(BASE, []), false)
 })
+
+test("keeps the question's skills", () => {
+  assert.deepEqual(draftToQuestionRow({ ...BASE, skills: ['main_idea'] }, 'admin_1').skills, ['main_idea'])
+})
+
+test("a GAMSAT draft with no skills can't be approved", async () => {
+  const { missingSkills } = await import('./draftApproval.js')
+  assert.equal(missingSkills({ skills: [] }, 'GAMSAT Section 1'), true)
+  assert.equal(missingSkills({}, 'GAMSAT Section 3'), true)
+  assert.equal(missingSkills({}, 'Year 6 English'), false)
+  assert.equal(missingSkills({ skills: ['main_idea'] }, 'GAMSAT Section 1'), false)
+})
+
+test('a draft with every skill removed is saved with none, so approval can say why', async () => {
+  const { draftForSave } = await import('./draftApproval.js')
+  assert.equal(draftForSave({ ...BASE, skills: [] }).skills, null)
+  assert.deepEqual(draftForSave({ ...BASE, skills: ['main_idea'] }).skills, ['main_idea'])
+  assert.ok(!('skills' in draftForSave(BASE)))
+})

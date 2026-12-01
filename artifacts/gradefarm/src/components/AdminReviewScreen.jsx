@@ -4,6 +4,8 @@ import { getVariantCountsByConceptTags } from '../lib/db'
 import { getTopicsBySubject } from '../lib/adminTopics'
 import MathText from './MathText'
 import PassageView from './PassageView'
+import { skillListForSubject } from '../lib/gamsatSkills'
+import { toggleSkill, MAX_SKILLS } from '../lib/skillChips'
 import { Check, X } from 'lucide-react'
 import { ui, chip, btn, note, FONT_B } from '../lib/adminUi'
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
@@ -125,7 +127,10 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
         console.warn('Could not refresh variant counts after save:', e)
         setVariantCounts(null)
       }
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+      setActionError(`Couldn't save: ${e?.message || 'unknown error'}`)
+    }
     finally { setSaving(false) }
   }
 
@@ -409,6 +414,24 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
             <div>
               <span style={fieldLabel}>Stimulus{editState.set_position ? ` · question ${editState.set_position} of its unit` : ''}</span>
               <PassageView passage={editState.passage} theme={theme} position={editState.set_position} />
+            </div>
+          )}
+
+          {/* Skills the question tests (GAMSAT subjects) */}
+          {skillListForSubject(editState.subject) && (
+            <div>
+              <span style={fieldLabel}>Skills <span style={{ fontWeight: 500, color: 'var(--t-textMuted)' }}>· 1–{MAX_SKILLS} skills</span></span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {skillListForSubject(editState.subject).map(sk => {
+                  const on = (editState.skills || []).includes(sk.id)
+                  return (
+                    <button key={sk.id} type="button" aria-pressed={on} style={chip(on)}
+                      onClick={() => setEditState(prev => ({ ...prev, skills: toggleSkill(prev.skills, sk.id) }))}>
+                      {sk.name}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           )}
 

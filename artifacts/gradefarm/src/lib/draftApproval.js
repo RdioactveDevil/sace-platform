@@ -1,3 +1,4 @@
+import { skillListForSubject } from './gamsatSkills.js'
 // Turning an approved review-queue draft (draft_questions) into a live
 // question (questions). Everything a student needs to answer the question
 // comes across: its passage, figures, answer fields for every question type,
@@ -11,7 +12,7 @@ const CARRIED = [
   'items', 'hotspots', 'markers', 'labels',
   'total_marks', 'marking_scheme',
   'graph', 'table_data', 'image_url', 'diagram', 'passage_id',
-  'curriculum_id', 'subtopic_id', 'set_position',
+  'curriculum_id', 'subtopic_id', 'set_position', 'skills',
 ]
 
 /**
@@ -41,6 +42,9 @@ export function draftToQuestionRow(draft, id) {
 /** A draft as stored: without the passage the review screen attaches for display. */
 export function draftForSave(draft) {
   const { passage: _passage, ...row } = draft
+  // A list emptied in the review panel is stored as none (the column allows
+  // 1–3 or null), so approving gives the "choose a skill" message.
+  if (Array.isArray(row.skills) && row.skills.length === 0) row.skills = null
   return row
 }
 
@@ -52,4 +56,10 @@ export function draftForSave(draft) {
 export function repeatsLiveQuestion(draft, rows) {
   const passage = draft.passage_id || null
   return (rows || []).some(r => (r.passage_id || null) === passage)
+}
+
+/** A question from a subject with a skill list (GAMSAT) needs at least one skill before it goes live. */
+export function missingSkills(draft, subjectName) {
+  if (!skillListForSubject(subjectName)) return false
+  return !(Array.isArray(draft?.skills) && draft.skills.length > 0)
 }

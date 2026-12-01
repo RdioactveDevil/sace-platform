@@ -22,6 +22,11 @@ export function skipOnGamsatSubject(levelLabel: string | null | undefined, style
   return String(levelLabel || "").trim() === "GAMSAT" && !isGamsatStyle(style);
 }
 
+/** Questions for a GAMSAT subject always go through the review queue (where skills are checked), whatever the caller asks. */
+export function reviewRequiredFor(levelLabel: string | null | undefined): boolean {
+  return String(levelLabel || "").trim() === "GAMSAT";
+}
+
 export type DraftTarget = { subject: string; topic: string; subtopic: string; curriculumId: string | null; subtopicId: string | null; topicCode?: string };
 
 /** Write units for a subtopic into draft_questions. */

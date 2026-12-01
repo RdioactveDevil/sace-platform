@@ -13,6 +13,7 @@ import { filterVerifiedQuestions } from "./verify-question";
 import { chemPromptLines, attachChemFigures } from "./chem-figures";
 import { sanitizeStimulus, describeStimulus, type Stimulus, type StimulusKind } from "./stimulus";
 import type { PassageQuestion } from "./passages";
+import { cleanSkills, skillSection, skillPromptList, type SkillSection } from "./gamsat-skills";
 
 export const GAMSAT_STYLES = ["gamsat_text", "gamsat_compare", "gamsat_short", "gamsat_debate", "gamsat_diagram", "gamsat_data", "gamsat_science"] as const;
 export type GamsatStyle = typeof GAMSAT_STYLES[number];
@@ -98,7 +99,7 @@ export function unitSystemPrompt(
     ...FORMAT[style],
     ...(science ? [SCIENCE_TWISTS[Math.floor(Math.random() * SCIENCE_TWISTS.length)]] : []),
     ...(chem ? ["Where a question needs a molecule drawn, give it in the question's structures as described below.", ...chemPromptLines({ subject: "GAMSAT Section 3" })] : []),
-    "Each question: question (string), options (array of exactly 4 strings unless this format says otherwise), answer_index (0-based integer), solution (1–3 sentences pointing to the evidence or working), difficulty (integer 1–5)" + (chem ? ", and structures (array, [] when none)." : "."),
+    "Each question: question (string), options (array of exactly 4 strings unless this format says otherwise), answer_index (0-based integer), solution (1–3 sentences pointing to the evidence or working), difficulty (integer 1–5), skills (array of the 1–3 ids, from this list only, for the kinds of thinking the question tests most: " + skillPromptList(skillSection(style)) + ")" + (chem ? ", and structures (array, [] when none)." : "."),
     "Exactly one defensible answer per question; plausible distractors; questions in the order a student should meet them.",
     o.difficultyInstruction || "Vary difficulty from 2 to 5.",
     "Return ONLY one JSON object, with nothing before or after it:",
@@ -113,17 +114,24 @@ const validQuestion = (q: RawQ): boolean =>
   Array.isArray(q.options) && q.options.length >= 2 && q.options.every((o) => typeof o === "string") &&
   Number.isInteger(q.answer_index) && (q.answer_index as number) >= 0 && (q.answer_index as number) < q.options.length;
 
-/** Well-formed multiple-choice questions from model output, at most `max`. */
-export function cleanQuestions(raw: unknown, max: number): PassageQuestion[] {
+/**
+ * Well-formed multiple-choice questions from model output, at most `max`.
+ * With a skill `section`, each keeps only that list's skills, and a question
+ * left with none is dropped like a malformed one.
+ */
+export function cleanQuestions(raw: unknown, max: number, section?: SkillSection): PassageQuestion[] {
   // position: the question's place as written (1-based), kept when earlier
   // ones are dropped so follow-on information still lines up.
   return (Array.isArray(raw) ? raw : [])
     .map((q, i) => ({ q, position: i + 1 }))
     .filter((x): x is { q: RawQ; position: number } => !!x.q && typeof x.q === "object" && validQuestion(x.q as RawQ))
+    .map((x) => (section ? { ...x, skills: cleanSkills(x.q.skills, section) } : { ...x, skills: undefined }))
+    .filter((x) => !section || (x.skills?.length ?? 0) > 0)
     .slice(0, max)
-    .map(({ q, position }) => ({
+    .map(({ q, position, skills }) => ({
       ...q,
       position,
+      skills,
       question: String(q.question).trim(),
       solution: typeof q.solution === "string" ? q.solution : undefined,
       difficulty: Number.isInteger(q.difficulty) ? Math.min(5, Math.max(1, q.difficulty as number)) : 3,
@@ -147,7 +155,7 @@ export function parseUnit(style: GamsatStyle, raw: string): GamsatUnit | null {
   if (!stimulus || !spec.kinds.includes(stimulus.kind)) return null;
   if ((stimulus.parts?.length || 0) < spec.minParts) return null;
   if (!hasRequiredFigure(style, stimulus)) return null;
-  const questions = cleanQuestions(o.questions, spec.maxQ);
+  const questions = cleanQuestions(o.questions, spec.maxQ, skillSection(style));
   if (style === "gamsat_debate" && questions.some((q) => JSON.stringify(q.options) !== JSON.stringify(questions[0].options))) return null;
   if (!questions.length) return null;
   return { stimulus, questions };

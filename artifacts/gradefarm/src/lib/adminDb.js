@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { draftToQuestionRow, draftForSave, repeatsLiveQuestion } from './draftApproval.js'
+import { draftToQuestionRow, draftForSave, repeatsLiveQuestion, missingSkills } from './draftApproval.js'
 import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
@@ -55,6 +55,9 @@ export async function approveDraftQuestion(draftId, adminId) {
   }
   if (!draft.question || !String(draft.question).trim()) {
     throw new Error('Question text is empty; fix the draft before approving.')
+  }
+  if (missingSkills(draft, draft.subject)) {
+    throw new Error('Choose at least one skill before approving.')
   }
 
   // Skip the insert if the same question about the same stimulus is already live

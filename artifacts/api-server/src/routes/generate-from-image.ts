@@ -13,6 +13,7 @@ import {
   type GeneratedQuestion,
 } from "./generate-questions";
 import { requireAdmin } from "../lib/auth";
+import { reviewRequiredFor } from "../lib/gamsat-generate";
 
 const router = Router();
 const SUPABASE_URL = "https://pslpxawrfpcuwnupdfbs.supabase.co";
@@ -47,7 +48,7 @@ router.post("/generate-from-image", async (req, res) => {
     subtopic,
     count = 5,
     questionTypes,
-    autoApprove = true,
+    autoApprove: autoApproveRaw = true,
   } = req.body || {};
 
   if ((!imageBase64 && !imageUrl) || !subject || !subtopic) {
@@ -56,6 +57,10 @@ router.post("/generate-from-image", async (req, res) => {
   }
 
   const adminDb = createClient(SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY!);
+
+  // GAMSAT questions always go through the review queue, where skills are set.
+  const { data: levelRow } = await adminDb.from("curricula").select("level_label").eq("name", subject).maybeSingle();
+  const autoApprove = autoApproveRaw && !reviewRequiredFor((levelRow as { level_label?: string } | null)?.level_label);
 
   // ── Resolve the image to base64 (for vision) + a public URL (to store) ────────
   let base64Data = "";

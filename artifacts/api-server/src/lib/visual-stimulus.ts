@@ -8,6 +8,7 @@ import { extractJsonObject } from "./json-latex";
 import { logger } from "./logger";
 import { filterVerifiedQuestions } from "./verify-question";
 import { askUnitModel, cleanQuestions } from "./gamsat-units";
+import { skillPromptList } from "./gamsat-skills";
 import { describeStimulus, type Stimulus, type Licence } from "./stimulus";
 import { insertPassageSets, type PassageQuestion } from "./passages";
 import { searchCandidates, USER_AGENT, type Candidate, type CandidateSource, type VisualKind } from "./stimulus-sources";
@@ -86,11 +87,14 @@ export async function screenCandidate(c: Candidate): Promise<ScreenVerdict> {
   return parseScreenVerdict(raw) ?? { pass: false, reason: "The screening reply could not be read", alt_text: "" };
 }
 
-const WRITE_SYSTEM = [
+/** Image units are Section 1 units. */
+export const IMAGE_SKILL_SECTION = "s1" as const;
+
+export const WRITE_SYSTEM = [
   "You write GAMSAT Section 1 questions about one image (a cartoon, poster, illustration, artwork or photograph), in the style of ACER's official GAMSAT papers.",
   "Write 1–4 multiple-choice questions. Each needs the image to answer: its message, the artist's attitude, irony, symbolism, the target of the satire, or what a viewer is meant to conclude.",
   "Do not test facts that the image does not show; never assume knowledge of the historical event beyond what the image and its date make clear.",
-  "Each question: question, options (exactly 4 strings), answer_index (0–3), solution (1–3 sentences pointing to what in the image supports the answer), difficulty (1–5).",
+  `Each question: question, options (exactly 4 strings), answer_index (0–3), solution (1–3 sentences pointing to what in the image supports the answer), difficulty (1–5), skills (array of the 1–3 ids, from this list only, for the kinds of thinking the question tests most: ${skillPromptList(IMAGE_SKILL_SECTION)}).`,
   "Return ONLY a JSON object: {\"questions\": [ … ]}",
 ].join("\n");
 
@@ -100,7 +104,7 @@ export async function writeImageUnit(imageUrl: string, verdict: ScreenVerdict, t
     { type: "image", source: { type: "url", url: imageUrl } },
     { type: "text", text: `Description of the image: ${verdict.alt_text}\n${stimulus.credit ? `Credit: ${stimulus.credit}\n` : ""}Subtopic to practise: ${target.subtopic}.` },
   ]);
-  const questions = cleanQuestions(extractJsonObject(raw)?.questions, MAX_QUESTIONS);
+  const questions = cleanQuestions(extractJsonObject(raw)?.questions, MAX_QUESTIONS, IMAGE_SKILL_SECTION);
   const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(stimulus), stimulusImageUrl: imageUrl, strict: true, context: { finder: stimulus.source_url } });
   return verify.kept;
 }

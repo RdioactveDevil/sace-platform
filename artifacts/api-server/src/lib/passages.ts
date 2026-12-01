@@ -23,6 +23,8 @@ export type PassageQuestion = {
   graph?: Record<string, unknown> | null;
   // Place in its unit as the model wrote it (1-based); see insertPassageSets.
   position?: number;
+  // Skill ids (gamsat-skills.ts); GAMSAT questions only.
+  skills?: string[];
 };
 
 /** A passage (or any unit stimulus, see ./stimulus) and its questions, in unit order. */
@@ -267,6 +269,8 @@ export async function insertPassageSets(
         ...(q.diagram ? { diagram: q.diagram } : {}),
         ...(q.table_data ? { table_data: q.table_data } : {}),
         ...(q.graph ? { graph: q.graph } : {}),
+        // Skills only on GAMSAT units, whose questions were cleaned against a skill list.
+        ...(target.unitPositions && Array.isArray(q.skills) && q.skills.length >= 1 && q.skills.length <= 3 ? { skills: q.skills } : {}),
       };
       return target.table === "questions"
         ? {
