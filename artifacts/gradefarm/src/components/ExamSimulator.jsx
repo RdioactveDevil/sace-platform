@@ -55,7 +55,7 @@ function ExamQuestion({ q, answers, setAnswer, review, theme }) {
   return (
     <div>
       <SharedInfoBox q={q} theme={theme} />
-      {q.passage && <PassageView passage={q.passage} theme={theme} />}
+      {q.passage && <PassageView passage={q.passage} theme={theme} position={q.set_position} />}
       {q.graph && <GraphView graph={q.graph} theme={theme} />}
       {q.table_data && <TableView table={q.table_data} theme={theme} />}
       {q.diagram && <DiagramView diagram={q.diagram} theme={theme} />}

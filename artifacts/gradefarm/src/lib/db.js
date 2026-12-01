@@ -3,6 +3,7 @@ import { currentStreak } from './streak'
 import { questionsBankSubjectKeys } from './subjects'
 import { fileBorrowedQuestions } from './sharedQuestions'
 import { isAiMarked } from './questionTypes'
+import { mapAndDedupeQuestions } from './questionDedupe'
 
 // â”€â”€â”€ AUTH â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 /**
@@ -361,22 +362,6 @@ export async function updateProfile(userId, updates) {
   if (error) throw error
 }
 
-function mapAndDedupeQuestions(data, subjectFallback) {
-  const mapped = (data || []).map(q => ({
-    ...q,
-    options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
-    concept_tag:
-      q.concept_tag ||
-      `${q.subject || subjectFallback}|${q.topic}|${q.subtopic}`.toLowerCase(),
-  }))
-  const seen = new Set()
-  return mapped.filter(q => {
-    const key = (q.question || '').trim().toLowerCase()
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
 
 // â”€â”€â”€ QUESTIONS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // PostgREST caps any single response at 1000 rows, so an unpaginated
@@ -445,7 +430,7 @@ async function withPassages(rows) {
   const byId = {}
   try {
     for (let i = 0; i < ids.length; i += 100) {
-      const { data } = await supabase.from('passages').select('id, title, kind, body').in('id', ids.slice(i, i + 100))
+      const { data } = await supabase.from('passages').select('*').in('id', ids.slice(i, i + 100))
       for (const p of data || []) byId[p.id] = p
     }
   } catch { /* questions still load without their passages */ }
