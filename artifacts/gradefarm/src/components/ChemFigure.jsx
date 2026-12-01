@@ -12,6 +12,7 @@
 // StructureList below and api-server/src/lib/chem-figures.ts.
 
 import { chemTextParts, labelParts } from '../lib/chemText'
+import { makeScale, logTicks, stackSeries, dashArray } from '../lib/plotScale'
 
 const FONT = "'Plus Jakarta Sans', sans-serif"
 const MAX = 40
@@ -99,30 +100,53 @@ export function XYPlot({ fig, c }) {
   const xr = pt(fig.xRange), yr = pt(fig.yRange)
   if (!xr || !yr || xr[1] <= xr[0] || yr[1] <= yr[0]) return null
   const showNumbers = fig.showNumbers !== false
-  const W = 460, H = 310, L = showNumbers ? 60 : 40, R = W - 24, T = 18, B = H - (showNumbers ? 52 : 36)
-  const X = (x) => L + ((x - xr[0]) / (xr[1] - xr[0])) * (R - L)
-  const Y = (y) => B - ((y - yr[0]) / (yr[1] - yr[0])) * (B - T)
+  const xLog = fig.xScale === 'log' && xr[0] > 0, yLog = fig.yScale === 'log' && yr[0] > 0
+  const y2 = fig.y2 && pt(fig.y2.range) && fig.y2.range[1] > fig.y2.range[0] ? fig.y2 : null
+  const y2Log = !!y2 && y2.scale === 'log' && y2.range[0] > 0
+  const W = 460, H = 310, L = showNumbers ? 60 : 40, R = W - (y2 ? (showNumbers ? 62 : 40) : 24), T = 18, B = H - (showNumbers ? 52 : 36)
+  const X = makeScale(xr, xLog ? 'log' : 'linear', [L, R])
+  const Y = makeScale(yr, yLog ? 'log' : 'linear', [B, T])
+  const Y2 = y2 ? makeScale(y2.range, y2Log ? 'log' : 'linear', [B, T]) : null
   const xStep = num(fig.xStep) > 0 ? fig.xStep : niceStep(xr[1] - xr[0])
   const yStep = num(fig.yStep) > 0 ? fig.yStep : niceStep(yr[1] - yr[0])
-  const xt = ticks(xr[0], xr[1], xStep), yt = ticks(yr[0], yr[1], yStep)
-  // Minor grid at a fifth of the step, like exam graph paper.
+  const xLogT = xLog ? logTicks(xr) : null, yLogT = yLog ? logTicks(yr) : null
+  const xt = xLogT ? xLogT.major : ticks(xr[0], xr[1], xStep), yt = yLogT ? yLogT.major : ticks(yr[0], yr[1], yStep)
+  // Minor grid at a fifth of the step, like exam graph paper (2–9 of each decade on a log axis).
   const minor = fig.grid !== false
-  const xm = minor ? ticks(xr[0], xr[1], xStep / 5) : [], ym = minor ? ticks(yr[0], yr[1], yStep / 5) : []
+  const xm = minor ? (xLogT ? xLogT.minor : ticks(xr[0], xr[1], xStep / 5)) : [], ym = minor ? (yLogT ? yLogT.minor : ticks(yr[0], yr[1], yStep / 5)) : []
   const yDecimals = Math.max(0, ...yt.map(v => (String(v).split('.')[1] || '').length))
-  const yFmt = (v) => v.toFixed(Math.min(yDecimals, 4))
-  const series = list(fig.series)
+  const yFmt = (v) => (yLog ? fmt(v) : v.toFixed(Math.min(yDecimals, 4)))
+  const y2t = y2 ? (y2Log ? logTicks(y2.range).major : ticks(y2.range[0], y2.range[1], niceStep(y2.range[1] - y2.range[0]))) : []
+  const series = stackSeries(list(fig.series).filter(s => s && typeof s === 'object').map(s => (Array.isArray(s.points) ? { ...s, points: s.points.slice(0, 200) } : s)))
+  // Point and bar series have no line end to label, so a labelled one gets a legend entry.
+  const legend = series.map((s, i) => ({ s, i })).filter(({ s }) => s.label && (s.kind === 'points' || s.kind === 'bar'))
+  const barShade = (i) => 0.12 + 0.14 * (i % 3)
   return (
     <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxHeight: 360 }} role="img" aria-label={fig.caption || `Graph of ${str(fig.yLabel)} against ${str(fig.xLabel)}`}>
       {xm.map(v => <line key={`xm${v}`} x1={X(v)} y1={T} x2={X(v)} y2={B} stroke={c.grid} strokeWidth={0.5} opacity={0.6} />)}
       {ym.map(v => <line key={`ym${v}`} x1={L} y1={Y(v)} x2={R} y2={Y(v)} stroke={c.grid} strokeWidth={0.5} opacity={0.6} />)}
       {fig.grid !== false && xt.map(v => <line key={`xg${v}`} x1={X(v)} y1={T} x2={X(v)} y2={B} stroke={c.grid} strokeWidth={1} />)}
       {fig.grid !== false && yt.map(v => <line key={`yg${v}`} x1={L} y1={Y(v)} x2={R} y2={Y(v)} stroke={c.grid} strokeWidth={1} />)}
+      {list(fig.regions).map((r, i) => {
+        const p = list(r?.points).map(pt).filter(Boolean)
+        if (p.length < 3) return null
+        const cx = p.reduce((a, q) => a + X(q[0]), 0) / p.length, cy = p.reduce((a, q) => a + Y(q[1]), 0) / p.length
+        return (
+          <g key={`r${i}`}>
+            <polygon points={p.map(q => `${X(q[0])},${Y(q[1])}`).join(' ')} fill={c.text} fillOpacity={0.07} stroke={c.stroke} strokeWidth={0.8} />
+            {r.label && <Text chem c={c} x={cx} y={cy} size={12} weight={600}>{str(r.label)}</Text>}
+          </g>
+        )
+      })}
       <line x1={L} y1={B} x2={R} y2={B} stroke={c.stroke} strokeWidth={1.5} />
       <line x1={L} y1={B} x2={L} y2={T} stroke={c.stroke} strokeWidth={1.5} />
+      {y2 && <line x1={R} y1={B} x2={R} y2={T} stroke={c.stroke} strokeWidth={1.5} />}
       {showNumbers && xt.map(v => <Text key={`xl${v}`} c={c} x={X(v)} y={B + 14} fill={c.muted}>{fmt(v)}</Text>)}
       {showNumbers && yt.map(v => <Text key={`yl${v}`} c={c} x={L - 8} y={Y(v)} anchor="end" fill={c.muted}>{yFmt(v)}</Text>)}
+      {showNumbers && y2 && y2t.map(v => <Text key={`y2l${v}`} c={c} x={R + 8} y={Y2(v)} anchor="start" fill={c.muted}>{fmt(v)}</Text>)}
       {fig.xLabel && <Text chem c={c} x={(L + R) / 2} y={H - 12} size={13} weight={600}>{str(fig.xLabel, 60)}</Text>}
       {fig.yLabel && <Text chem c={c} x={14} y={(T + B) / 2} size={13} weight={600} rotate={-90}>{str(fig.yLabel, 60)}</Text>}
+      {y2?.label && <Text chem c={c} x={W - 12} y={(T + B) / 2} size={13} weight={600} rotate={90}>{str(y2.label, 60)}</Text>}
 
       {list(fig.hlines).filter(l => num(l?.y) != null).map((l, i) => (
         <g key={`h${i}`}>
@@ -138,22 +162,73 @@ export function XYPlot({ fig, c }) {
       ))}
 
       {series.map((s, i) => {
-        const p = list(s?.points).map(pt).filter(Boolean).sort((a, b) => (s.kind === 'curve' ? a[0] - b[0] : 0)).map(([x, y]) => [X(x), Y(y)])
+        const YS = s?.axis === 'right' && Y2 ? Y2 : Y
+        const raw = (Array.isArray(s?.points) ? s.points : []).map(pt).filter(Boolean)
+        const order = raw.map((q, j) => j)
+        if (s.kind === 'curve' || s.kind === 'step' || s.kind === 'area') order.sort((a, b) => raw[a][0] - raw[b][0])
+        const p = order.map(j => [X(raw[j][0]), YS(raw[j][1])])
         if (!p.length) return null
+        const dash = s.dash ? dashArray(s.dash) : (s.dashed ? '6 4' : undefined)
+        const errorBars = Array.isArray(s.errors) ? order.map((j, k) => {
+          const e = s.errors[j]; if (!(e > 0)) return null
+          const top = YS(raw[j][1] + e), bot = YS(Math.max(raw[j][1] - e, yLog ? yr[0] : -Infinity))
+          return <g key={`e${k}`}><line x1={p[k][0]} y1={top} x2={p[k][0]} y2={bot} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={top} x2={p[k][0] + 4} y2={top} stroke={c.text} strokeWidth={1} /><line x1={p[k][0] - 4} y1={bot} x2={p[k][0] + 4} y2={bot} stroke={c.text} strokeWidth={1} /></g>
+        }) : null
+        const marks = (s.marker && s.marker !== 'none') ? p.map(([x, y], j) => <Marker key={`m${j}`} kind={s.marker} x={x} y={y} r={3.6} c={c} />) : null
         if (s.kind === 'points') {
-          return <g key={`s${i}`}>{p.map(([x, y], j) => <circle key={j} cx={x} cy={y} r={3.6} fill={c.text} />)}</g>
+          if (!s.marker && !s.sizes && !s.errors) return <g key={`s${i}`}>{p.map(([x, y], j) => <circle key={j} cx={x} cy={y} r={3.6} fill={c.text} />)}</g>
+          return (
+            <g key={`s${i}`}>
+              {errorBars}
+              {p.map(([x, y], k) => <Marker key={k} kind={s.marker || 'circle'} x={x} y={y} r={Array.isArray(s.sizes) ? 3 + 2 * s.sizes[order[k]] : 3.6} c={c} hollow={Array.isArray(s.sizes)} />)}
+            </g>
+          )
+        }
+        if (s.kind === 'bar') {
+          const xs = p.map(q => q[0]).sort((a, b) => a - b)
+          const gap = xs.slice(1).reduce((m, x, j) => Math.min(m, x - xs[j]), Infinity)
+          const w = Math.max(4, Math.min(40, (Number.isFinite(gap) ? gap : 40) * 0.6))
+          const base = YS(yLog && s.axis !== 'right' ? yr[0] : Math.max(0, (s.axis === 'right' && y2 ? y2.range[0] : yr[0])))
+          return <g key={`s${i}`}>{p.map(([x, y], j) => <rect key={j} x={x - w / 2} y={Math.min(y, base)} width={w} height={Math.abs(base - y)} fill={c.text} fillOpacity={legend.length > 1 ? barShade(i) : 0.18} stroke={c.text} strokeWidth={1} />)}{errorBars}</g>
         }
         if (p.length < 2) return null
-        const d = s.kind === 'curve' ? smoothPath(p) : `M ${p.map(q => q.join(' ')).join(' L ')}`
+        let d
+        if (s.kind === 'step') d = `M ${p[0][0]} ${p[0][1]}` + p.slice(1).map((q, j) => ` H ${q[0]} V ${q[1]}`).join('')
+        else d = s.kind === 'curve' ? smoothPath(p) : `M ${p.map(q => q.join(' ')).join(' L ')}`
         const end = p[p.length - 1], before = p[p.length - 2]
+        let fillPath = null
+        if (s.kind === 'area') {
+          const base = Array.isArray(s.base) ? s.base.map(pt).filter(Boolean).map(([x, y]) => [X(x), YS(y)]).sort((a, b) => b[0] - a[0]) : null
+          fillPath = base && base.length ? `${d} L ${base.map(q => q.join(' ')).join(' L ')} Z` : `${d} L ${end[0]} ${B} L ${p[0][0]} ${B} Z`
+        }
         return (
           <g key={`s${i}`}>
-            <path d={d} fill="none" stroke={c.text} strokeWidth={1.6} strokeDasharray={s.dashed ? '6 4' : undefined} />
+            {fillPath && <path d={fillPath} fill={c.text} fillOpacity={0.1 + 0.08 * (i % 3)} stroke="none" />}
+            <path d={d} fill="none" stroke={c.text} strokeWidth={1.6} strokeDasharray={dash} />
+            {errorBars}
+            {marks}
             {s.arrow && <Arrowhead at={end} from={before} c={{ stroke: c.text }} />}
             {s.label && <Text chem c={c} x={Math.min(end[0] + 6, R)} y={Math.max(end[1] - 12, T + 6)} anchor={end[0] > R - 80 ? 'end' : 'start'} size={12}>{str(s.label)}</Text>}
           </g>
         )
       })}
+
+      {legend.length > 0 && (
+        <g>
+          <rect x={R - 128} y={T + 4} width={124} height={8 + 16 * legend.length} fill={c.bg} stroke={c.grid} strokeWidth={0.8} />
+          {legend.map(({ s, i }, k) => {
+            const y = T + 16 + 16 * k
+            return (
+              <g key={`lg${i}`}>
+                {s.kind === 'bar'
+                  ? <rect x={R - 120} y={y - 5} width={12} height={10} fill={c.text} fillOpacity={legend.length > 1 ? barShade(i) : 0.18} stroke={c.text} strokeWidth={1} />
+                  : <Marker kind={s.marker || 'circle'} x={R - 114} y={y} r={3.6} c={c} hollow={Array.isArray(s.sizes)} />}
+                <Text chem c={c} x={R - 102} y={y} anchor="start" size={11}>{str(s.label, 18)}</Text>
+              </g>
+            )
+          })}
+        </g>
+      )}
 
       {list(fig.arrows).map((a, i) => {
         const f = pt(a?.from), t = pt(a?.to)
@@ -174,6 +249,17 @@ export function XYPlot({ fig, c }) {
     </svg>
   )
 }
+
+/** A data marker: circle, square, triangle or diamond, filled or hollow, so series differ without colour. */
+function Marker({ kind, x, y, r, c, hollow = false }) {
+  const fill = hollow ? c.bg || 'transparent' : c.text
+  const common = { fill, stroke: c.text, strokeWidth: hollow ? 1.2 : 0 }
+  if (kind === 'square') return <rect x={x - r} y={y - r} width={2 * r} height={2 * r} {...common} />
+  if (kind === 'triangle') return <path d={`M ${x} ${y - r * 1.2} L ${x + r * 1.1} ${y + r * 0.8} L ${x - r * 1.1} ${y + r * 0.8} Z`} {...common} />
+  if (kind === 'diamond') return <path d={`M ${x} ${y - r * 1.3} L ${x + r * 1.1} ${y} L ${x} ${y + r * 1.3} L ${x - r * 1.1} ${y} Z`} {...common} />
+  return <circle cx={x} cy={y} r={r} {...common} />
+}
+
 
 export function TLCPlate({ fig, c }) {
   const lanes = list(fig.lanes).slice(0, 6)

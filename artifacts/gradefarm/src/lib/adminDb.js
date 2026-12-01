@@ -439,3 +439,13 @@ export async function fetchPaperPdfLinks(subject) {
 export async function editExtendedQuestion(id, body) {
   return adminAuthFetch(`/api/admin/questions/${encodeURIComponent(id)}/extended`, { method: 'PATCH', body: JSON.stringify(body) })
 }
+
+/** How many live questions use a stimulus (so an edit to it reaches students). */
+export async function countLiveQuestionsForPassage(passageId) {
+  const { count, error } = await supabase
+    .from('questions')
+    .select('id', { count: 'exact', head: true })
+    .eq('passage_id', passageId)
+  if (error) throw error
+  return count || 0
+}

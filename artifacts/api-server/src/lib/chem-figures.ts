@@ -1,3 +1,5 @@
+import { sanitizeScienceFigure, describeScienceFigure, SCIENCE_FIGURE_TYPES } from "./science-figures";
+import { axisScale, sanitizeY2, sanitizeRegions, sanitizeSeries, checkStacks, describePlotExtras } from "./science-plot";
 import { Molecule, type MoleculeToSVGOptions } from "openchemlib";
 import { sanitizeFigure } from "./figure";
 
@@ -137,6 +139,7 @@ const short = (v: unknown, n = 60) => (v == null ? undefined : String(v).slice(0
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, MAX) : []);
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {});
+const SERIES_LOOK: Record<string, string> = { points: "Plotted points", line: "Straight line", curve: "Smooth curve", step: "Stepped line", area: "Shaded area", bar: "Bars" };
 const point = (p: unknown): [number, number] | null =>
   Array.isArray(p) && isNum(p[0]) && isNum(p[1]) ? [p[0], p[1]] : null;
 const range = (r: unknown): [number, number] | null =>
@@ -146,21 +149,25 @@ const range = (r: unknown): [number, number] | null =>
 export function sanitizeChemFigure(raw: unknown): Obj | null {
   const f = obj(typeof raw === "string" ? safeJson(raw) : raw);
   const caption = short(f.caption, 160);
+  if ((SCIENCE_FIGURE_TYPES as readonly unknown[]).includes(f.type)) return sanitizeScienceFigure(f, sanitizeChemFigure);
   if (f.type === "xy_plot") {
     const xRange = range(f.xRange), yRange = range(f.yRange);
     if (!xRange || !yRange) return null;
-    const series = arr(f.series).map(obj).map((s) => ({
-      kind: s.kind === "line" || s.kind === "curve" ? s.kind : "points",
-      points: arr(s.points).map(point).filter((p): p is [number, number] => !!p),
-      ...(s.label ? { label: short(s.label, 40) } : {}),
-      ...(s.dashed ? { dashed: true } : {}),
-      ...(s.arrow ? { arrow: true } : {}),
-    })).filter((s) => (s.kind === "points" ? s.points.length >= 1 : s.points.length >= 2)).slice(0, 6);
-    const hlines = arr(f.hlines).map(obj).filter((l) => isNum(l.y)).map((l) => ({ y: l.y, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
-    const vlines = arr(f.vlines).map(obj).filter((l) => isNum(l.x)).map((l) => ({ x: l.x, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
-    const labels = arr(f.labels).map(obj).filter((l) => isNum(l.x) && isNum(l.y) && l.text != null).map((l) => ({ x: l.x, y: l.y, text: short(l.text, 40) }));
+    const xScale = axisScale(f.xScale, xRange), yScale = axisScale(f.yScale, yRange);
+    const y2 = sanitizeY2(f.y2);
+    const regions = sanitizeRegions(f.regions, { xLog: xScale === "log", yLog: yScale === "log" });
+    const series = checkStacks(arr(f.series)
+      .map((s) => sanitizeSeries(s, { xRange, xLog: xScale === "log", yLog: yScale === "log", y2 }))
+      .filter((s): s is Obj => s !== null).slice(0, 6));
+    // Positions a log axis can't show (zero or below) are dropped.
+    const okX = (x: unknown) => isNum(x) && (xScale !== "log" || x > 0);
+    const okY = (y: unknown) => isNum(y) && (yScale !== "log" || y > 0);
+    const okP = (p: [number, number] | null) => !!p && okX(p[0]) && okY(p[1]);
+    const hlines = arr(f.hlines).map(obj).filter((l) => okY(l.y)).map((l) => ({ y: l.y, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
+    const vlines = arr(f.vlines).map(obj).filter((l) => okX(l.x)).map((l) => ({ x: l.x, ...(l.label ? { label: short(l.label, 40) } : {}), dashed: l.dashed !== false }));
+    const labels = arr(f.labels).map(obj).filter((l) => okX(l.x) && okY(l.y) && l.text != null).map((l) => ({ x: l.x, y: l.y, text: short(l.text, 40) }));
     const arrows = arr(f.arrows).map(obj).map((a) => ({ from: point(a.from), to: point(a.to), text: short(a.text, 30), both: !!a.both }))
-      .filter((a) => a.from && a.to).map((a) => ({ from: a.from, to: a.to, ...(a.text ? { text: a.text } : {}), ...(a.both ? { both: true } : {}) }));
+      .filter((a) => okP(a.from) && okP(a.to)).map((a) => ({ from: a.from, to: a.to, ...(a.text ? { text: a.text } : {}), ...(a.both ? { both: true } : {}) }));
     if (!series.length && !hlines.length) return null;
     return {
       type: "xy_plot", xRange, yRange,
@@ -169,6 +176,10 @@ export function sanitizeChemFigure(raw: unknown): Obj | null {
       xLabel: short(f.xLabel) ?? "", yLabel: short(f.yLabel) ?? "",
       showNumbers: f.showNumbers !== false, grid: f.grid !== false,
       series, hlines, vlines, labels, arrows,
+      ...(xScale ? { xScale } : {}),
+      ...(yScale ? { yScale } : {}),
+      ...(y2 ? { y2 } : {}),
+      ...(regions.length ? { regions } : {}),
       ...(caption ? { caption } : {}),
     };
   }
@@ -286,13 +297,16 @@ export function describeChemDiagram(diagram: unknown): string {
     lines.push(`Structure ${i + 1}${s.label ? ` (${s.label})` : ""}, shown as a ${s.style === "full" ? "full structural" : "skeletal"} formula: SMILES ${s.smiles}, molecular formula ${s.formula}.`);
   });
   const f = obj(d.figure);
-  if (f.type === "xy_plot") {
+  if ((SCIENCE_FIGURE_TYPES as readonly unknown[]).includes(f.type)) {
+    lines.push(describeScienceFigure(f, (fig) => describeChemDiagram({ figure: fig })));
+  } else if (f.type === "xy_plot") {
     lines.push(`Graph: x axis "${f.xLabel}" ${JSON.stringify(f.xRange)}, y axis "${f.yLabel}" ${JSON.stringify(f.yRange)}${f.showNumbers === false ? " (no numbers on the axes)" : ""}.`);
-    arr(f.series).map(obj).forEach((s) => lines.push(`  ${s.kind === "points" ? "Plotted points" : s.kind === "line" ? "Straight line" : "Smooth curve"}${s.label ? ` "${s.label}"` : ""}: ${JSON.stringify(s.points)}`));
+    arr(f.series).map(obj).forEach((s) => lines.push(`  ${SERIES_LOOK[s.kind as string] ?? "Smooth curve"}${s.label ? ` "${s.label}"` : ""}: ${JSON.stringify(s.points)}`));
     arr(f.hlines).map(obj).forEach((l) => lines.push(`  Horizontal line at y = ${l.y}${l.label ? ` labelled "${l.label}"` : ""}`));
     arr(f.vlines).map(obj).forEach((l) => lines.push(`  Vertical line at x = ${l.x}${l.label ? ` labelled "${l.label}"` : ""}`));
     arr(f.arrows).map(obj).forEach((a) => lines.push(`  Arrow from ${JSON.stringify(a.from)} to ${JSON.stringify(a.to)}${a.text ? ` labelled "${a.text}"` : ""}`));
     arr(f.labels).map(obj).forEach((l) => lines.push(`  Label "${l.text}" at (${l.x}, ${l.y})`));
+    lines.push(...describePlotExtras(f));
   } else if (f.type === "tlc_plate") {
     lines.push(`TLC plate${isNum(f.solventFrontCm) ? `, solvent front ${f.solventFrontCm} cm from the origin` : ""}:`);
     arr(f.lanes).map(obj).forEach((l) => lines.push(`  Lane "${l.label}": spots at Rf ${arr(l.spots).join(", ") || "none"}`));
