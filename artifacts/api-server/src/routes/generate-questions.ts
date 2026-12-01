@@ -10,6 +10,7 @@ import { extractJsonArray } from "../lib/json-latex";
 import { fetchExemplarContext, exemplarSystemLines } from "../lib/curriculum-exemplars";
 import { latexPromptRule } from "../lib/math-prompt";
 import { generatePassageSets, insertPassageSets, topicQuestionStyle, QUESTIONS_PER_PASSAGE } from "../lib/passages";
+import { generateGamsatUnits, isGamsatStyle, styleSpec } from "../lib/gamsat-units";
 import { requireUser, type Caller } from "../lib/auth";
 import { checkAiQuota } from "../lib/ai-quota";
 import { isMathSubject, topicWantsFigures, figureInstructions, diagramColumn } from "../lib/figure";
@@ -285,6 +286,16 @@ function examGradeRules(curriculumLabel: string, graphsWanted: boolean): string[
 // so callers can either forward it directly (single-topic request) or inspect
 // it when aggregating a batch (multi-topic request) — all in-process, with no
 // self-referential HTTP calls.
+/**
+ * GAMSAT units are written by the strongest model and wait in the review
+ * queue, so a student's live top-up can't use them: it gets nothing new (the
+ * approved bank is what it practises) instead of paying for units it never
+ * sees. Null when generation may go ahead.
+ */
+export function gamsatGate(style: string, staff: boolean): GenResult | null {
+  return isGamsatStyle(style) && !staff ? { status: 200, body: { inserted: 0, questions: [] } } : null;
+}
+
 export async function generateForTopic(opts: {
   adminDb: SupabaseClient;
   resolvedSubject: string;
@@ -298,6 +309,8 @@ export async function generateForTopic(opts: {
   // Admin-only: write exam-level questions with the stronger model (see
   // CLAUDE_EXAM_MODEL), stricter prompt rules and fail-closed verification.
   examGrade?: boolean;
+  // An admin or tutor asked (GAMSAT units are staff-only, see gamsatGate).
+  staff?: boolean;
 }): Promise<GenResult> {
   const { adminDb, resolvedSubject, topicCode, difficulty, autoApprove } = opts;
   const examGrade = !!opts.examGrade;
@@ -369,9 +382,47 @@ export async function generateForTopic(opts: {
           ? "All questions must be difficulty 4\u20135 out of 5 (challenging). The student has been answering recent questions correctly and is ready for harder material."
           : `Questions should be around difficulty ${Math.round(numDiff)} out of 5. You may vary between ${Math.max(1, Math.round(numDiff) - 1)} and ${Math.min(5, Math.round(numDiff) + 1)}.`;
 
+  const questionStyle = await topicQuestionStyle(adminDb, tRow.id);
+  const gated = gamsatGate(questionStyle, !!opts.staff);
+  if (gated) return gated;
+
+  // GAMSAT topics: whole units (a stimulus and its questions) in the topic's
+  // format. They always go to the review queue, whatever auto-approve says.
+  if (isGamsatStyle(questionStyle)) {
+    try {
+      const { data: currMeta } = await adminDb
+        .from("curricula").select("*").eq("id", currRow.id).maybeSingle();
+      const meta = (currMeta ?? {}) as { exam_context?: string };
+      const { data: subIdRow } = await adminDb
+        .from("curriculum_subtopics").select("id").eq("topic_id", tRow.id).eq("name", topicName).maybeSingle();
+      const units = await generateGamsatUnits({
+        style: questionStyle,
+        topicName: parentTopicName,
+        subtopicName: topicName,
+        units: Math.max(1, Math.round(count / styleSpec(questionStyle).maxQ)),
+        examContext: typeof meta.exam_context === "string" ? meta.exam_context.trim().slice(0, 3000) : "",
+        difficultyInstruction,
+      });
+      const rows = await insertPassageSets(adminDb, units.map((u) => ({ passage: u.stimulus, questions: u.questions })), {
+        table: "draft_questions",
+        subject: normalizedSubject,
+        topic: parentTopicName,
+        subtopic: topicName,
+        curriculumId: currRow.id,
+        subtopicId: (subIdRow as { id?: string } | null)?.id ?? null,
+        topicCode,
+        unitPositions: true,
+      });
+      return { status: 200, body: { inserted: rows.length } };
+    } catch (err) {
+      logger.error({ err, topicCode }, "[generate-questions] GAMSAT unit generation failed");
+      return { status: 500, body: { error: "GAMSAT unit generation failed", detail: err instanceof Error ? err.message : String(err) } };
+    }
+  }
+
   // Reading-comprehension topics: generate passage sets instead of standalone
   // questions, so every question arrives with the passage it refers to.
-  if (await topicQuestionStyle(adminDb, tRow.id) === "passage") {
+  if (questionStyle === "passage") {
     try {
       const { data: currMeta } = await adminDb
         .from("curricula").select("*").eq("id", currRow.id).maybeSingle();
@@ -827,7 +878,7 @@ router.post("/generate-questions", async (req, res) => {
         const code = topicCodes[cursor++];
         try {
           const { status, body } = await generateForTopic({
-            adminDb, resolvedSubject, topicCode: code, count, difficulty, autoApprove, questionTypes, includeDiagrams, includeGraphs, examGrade,
+            adminDb, resolvedSubject, topicCode: code, count, difficulty, autoApprove, questionTypes, includeDiagrams, includeGraphs, examGrade, staff: caller.isAdmin || caller.isTutor,
           });
           if (status === 200) {
             totalInserted += (body.inserted as number) ?? 0;
@@ -851,7 +902,7 @@ router.post("/generate-questions", async (req, res) => {
   let result: GenResult;
   try {
     result = await generateForTopic({
-      adminDb, resolvedSubject, topicCode: topicCodes[0], count: studentExamClaim || count, difficulty, autoApprove, questionTypes, includeDiagrams, includeGraphs, examGrade,
+      adminDb, resolvedSubject, topicCode: topicCodes[0], count: studentExamClaim || count, difficulty, autoApprove, questionTypes, includeDiagrams, includeGraphs, examGrade, staff: caller.isAdmin || caller.isTutor,
     });
   } catch (err) {
     logger.error({ err, topicCode: topicCodes[0] }, "Subtopic generation failed");

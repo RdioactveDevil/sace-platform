@@ -5,6 +5,7 @@
  * Not a test file (the runner only picks up *.test.ts).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { randomUUID } from "node:crypto";
 
 type Row = Record<string, unknown>;
 type Filter = (r: Row) => boolean;
@@ -25,6 +26,7 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
   private returning = false;
   private sort: { col: string; asc: boolean } | null = null;
   private max: number | null = null;
+  private one: "single" | "maybe" | null = null;
 
   constructor(private db: FakeDb, private table: string) {}
 
@@ -37,6 +39,8 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
     return this;
   }
   insert(values: Row | Row[]) { this.op = "insert"; this.payload = values; return this; }
+  single() { this.one = "single"; return this; }
+  maybeSingle() { this.one = "maybe"; return this; }
   update(values: Row) { this.op = "update"; this.payload = values; return this; }
   delete() { this.op = "delete"; return this; }
 
@@ -62,13 +66,16 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
     if (this.op === "insert") {
       const items = Array.isArray(this.payload) ? this.payload : [this.payload!];
       const key = this.db.keys?.[this.table];
+      const stored: Row[] = [];
       for (const item of items) {
         if (key && all.some((r) => key.every((k) => r[k] === item[k]))) {
           return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
         }
-        all.push({ ...item });
+        const row = { id: randomUUID(), ...item };
+        all.push(row);
+        stored.push({ ...row });
       }
-      return { data: this.returning ? items : null, error: null };
+      return { data: this.returning ? stored : null, error: null };
     }
     if (this.op === "update") {
       const hit = all.filter(match);
@@ -90,8 +97,17 @@ class Query implements PromiseLike<{ data: unknown; error: { code?: string; mess
     return { data: out, error: null };
   }
 
+  /** single() / maybeSingle(): the first row instead of an array (single errors when there is none). */
+  private shaped() {
+    const r = this.run() as { data: unknown; error: { code?: string; message: string } | null };
+    if (!this.one || r.error) return r;
+    const first = Array.isArray(r.data) ? r.data[0] ?? null : r.data;
+    if (first == null && this.one === "single") return { data: null, error: { code: "PGRST116", message: "no rows" } };
+    return { data: first, error: null };
+  }
+
   then<A, B>(ok?: ((v: { data: unknown; error: { code?: string; message: string } | null }) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) {
-    return Promise.resolve().then(() => this.run()).then(ok, bad);
+    return Promise.resolve().then(() => this.shaped()).then(ok, bad);
   }
 }
 

@@ -17,6 +17,7 @@ import SharedQuestionsPanel from './SharedQuestionsPanel'
 import CourseScopePanel from './CourseScopePanel'
 import WrittenAnswersPanel from './WrittenAnswersPanel'
 import AdminSubjectLayout from './AdminSubjectLayout'
+import { questionStyleOptions } from '../lib/questionStyles'
 import AdminSubjectQuestions from './AdminSubjectQuestions'
 import AdminSubjectOverview from './AdminSubjectOverview'
 import AdminExamPapersTab from './AdminExamPapersTab'
@@ -856,11 +857,12 @@ export default function AdminCurriculumDetail({ curriculumId, profile, section =
                   style={{
                     flexShrink: 0, padding: '3px 6px', borderRadius: 6, fontSize: 11, fontFamily: FONT_B,
                     border: '1px solid var(--t-border)', background: 'var(--t-bgInput)',
-                    color: topic.question_style === 'passage' ? 'var(--t-goldText)' : 'var(--t-textMuted)',
+                    color: topic.question_style && topic.question_style !== 'standard' ? 'var(--t-goldText)' : 'var(--t-textMuted)',
                   }}
                 >
-                  <option value="standard">Standard questions</option>
-                  <option value="passage">Reading passages</option>
+                  {questionStyleOptions(curriculum?.level_label, topic.question_style).map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
                 </select>
                 <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
                   <IconBtn title="Move up"      onClick={() => moveTopicUp(ti)}   disabled={ti === 0}>↑</IconBtn>

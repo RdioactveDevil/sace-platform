@@ -18,6 +18,11 @@ create table public.passages (
   created_at     timestamptz not null default now()
 );
 create table public.draft_questions (id uuid primary key default gen_random_uuid());
+create table public.curriculum_topics (
+  id uuid primary key default gen_random_uuid(),
+  question_style text not null default 'standard',
+  constraint curriculum_topics_question_style_check check (question_style in ('standard', 'passage'))
+);
 
 \i :migration
 \i :migration
@@ -55,6 +60,14 @@ begin
                   where table_schema = 'public' and table_name = 'draft_questions' and column_name = 'set_position') then
     raise exception 'FAIL: draft_questions.set_position is missing';
   end if;
+
+  insert into public.curriculum_topics (question_style) values ('standard'), ('passage'),
+    ('gamsat_text'), ('gamsat_compare'), ('gamsat_short'), ('gamsat_debate'), ('gamsat_diagram'), ('gamsat_data'), ('gamsat_science');
+
+  ok := false;
+  begin insert into public.curriculum_topics (question_style) values ('gamsat_essay');
+  exception when check_violation then ok := true; end;
+  if not ok then raise exception 'FAIL: an unknown question style was accepted'; end if;
 
   raise notice 'PASS';
 end $$;

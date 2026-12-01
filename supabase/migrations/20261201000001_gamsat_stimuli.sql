@@ -39,3 +39,11 @@ create unique index if not exists passages_source_url_key
 
 alter table public.draft_questions
   add column if not exists set_position smallint;
+
+-- A topic's question_style picks its generator: standard questions, reading
+-- passages, or one of the GAMSAT unit formats (artifacts/api-server/src/lib/
+-- gamsat-units.ts).
+alter table public.curriculum_topics drop constraint if exists curriculum_topics_question_style_check;
+alter table public.curriculum_topics add constraint curriculum_topics_question_style_check
+  check (question_style in ('standard', 'passage', 'gamsat_text', 'gamsat_compare', 'gamsat_short',
+                            'gamsat_debate', 'gamsat_diagram', 'gamsat_data', 'gamsat_science'));
