@@ -4,7 +4,8 @@
 
 import { Router } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { requireAdmin } from "../lib/auth";
+import { requireGamsatReviewer } from "../lib/auth";
+import { gamsatGate } from "../lib/gamsat-access";
 import { logger } from "../lib/logger";
 import { sanitizeChemFigure, describeChemDiagram } from "../lib/chem-figures";
 import { sanitizeStimulus, describeStimulus } from "../lib/stimulus";
@@ -91,15 +92,18 @@ export async function recheckDraft(db: SupabaseClient, id: string, deps: { verif
 }
 
 router.post("/admin/figures/preview", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  if (!(await requireGamsatReviewer(req, res))) return;
   const r = previewFigure(req.body);
   res.status(r.status).json(r.body);
 });
 
 router.post("/admin/passages/:id/diagram", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
   try {
-    const r = await saveStimulusFigure(admin(), req.params.id, req.body);
+    const db = admin();
+    if (!(await gamsatGate(caller, db, { passageId: req.params.id }))) { res.status(403).json({ error: "Forbidden: GAMSAT subjects only" }); return; }
+    const r = await saveStimulusFigure(db, req.params.id, req.body);
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[science-figures] save failed");
@@ -108,9 +112,12 @@ router.post("/admin/passages/:id/diagram", async (req, res) => {
 });
 
 router.post("/admin/passages/:id/recheck", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
   try {
-    const r = await recheckStimulus(admin(), req.params.id);
+    const db = admin();
+    if (!(await gamsatGate(caller, db, { passageId: req.params.id }))) { res.status(403).json({ error: "Forbidden: GAMSAT subjects only" }); return; }
+    const r = await recheckStimulus(db, req.params.id);
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[science-figures] recheck failed");
@@ -119,9 +126,12 @@ router.post("/admin/passages/:id/recheck", async (req, res) => {
 });
 
 router.post("/admin/drafts/:id/recheck", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
   try {
-    const r = await recheckDraft(admin(), req.params.id);
+    const db = admin();
+    if (!(await gamsatGate(caller, db, { draftId: req.params.id }))) { res.status(403).json({ error: "Forbidden: GAMSAT subjects only" }); return; }
+    const r = await recheckDraft(db, req.params.id);
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[science-figures] draft recheck failed");

@@ -6,7 +6,8 @@
 
 import { Router } from "express";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdmin } from "../lib/auth";
+import { requireGamsatReviewer } from "../lib/auth";
+import { gamsatGate } from "../lib/gamsat-access";
 import { logger } from "../lib/logger";
 import { searchCandidates, type VisualKind } from "../lib/stimulus-sources";
 import { screenCandidate, useCandidate, parseCandidate, resolveTarget, type ScreenVerdict } from "../lib/visual-stimulus";
@@ -30,7 +31,7 @@ async function mapLimit<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): 
 
 // POST /api/admin/visual-stimuli/search { kind, theme?, limit? (1–30) }
 router.post("/admin/visual-stimuli/search", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  if (!(await requireGamsatReviewer(req, res))) return;
   const kind = req.body?.kind as VisualKind;
   if (!KINDS.includes(kind)) { res.status(400).json({ error: "kind must be cartoon, poster, artwork or photo" }); return; }
   const theme = typeof req.body?.theme === "string" ? req.body.theme.slice(0, 80) : "";
@@ -60,13 +61,15 @@ router.post("/admin/visual-stimuli/search", async (req, res) => {
 
 // POST /api/admin/visual-stimuli/use { candidate, verdict, curriculumId, subtopicId }
 router.post("/admin/visual-stimuli/use", async (req, res) => {
-  if (!(await requireAdmin(req, res))) return;
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
   const candidate = parseCandidate(req.body?.candidate);
   const v = req.body?.verdict as Partial<ScreenVerdict> | undefined;
   if (!candidate) { res.status(400).json({ error: "Not a usable image from a supported collection" }); return; }
   if (!v || v.pass !== true || typeof v.alt_text !== "string") { res.status(400).json({ error: "The image has not passed screening" }); return; }
   const verdict: ScreenVerdict = { pass: true, reason: String(v.reason || "").slice(0, 300), alt_text: v.alt_text.slice(0, 1000) };
   const db = admin();
+  if (!(await gamsatGate(caller, db, { curriculumId: String(req.body?.curriculumId || "") }))) { res.status(403).json({ error: "Forbidden: GAMSAT subjects only" }); return; }
   const target = await resolveTarget(db, String(req.body?.curriculumId || ""), String(req.body?.subtopicId || ""));
   if (!target) { res.status(400).json({ error: "Choose a subtopic of this subject" }); return; }
   try {

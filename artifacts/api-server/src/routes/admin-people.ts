@@ -11,6 +11,7 @@ import { contactEmailForLogin, isFamilyLogin } from "../lib/family";
 import { EMAIL_RE, parseDetails, parseSettings } from "../lib/admin-people";
 import { emailBlocks } from "../lib/email-blocks";
 import { logger } from "../lib/logger";
+import { setGamsatReviewer } from "../lib/gamsat-access";
 
 // Admin → People: everything about one person, changed by an admin. Their
 // details, parent or guardian, sign-in help, their own settings and their
@@ -99,8 +100,10 @@ router.get("/admin/people/:id", async (req: Request, res: Response) => {
     const loginEmail = user?.email ?? null;
     const family = isFamilyLogin(loginEmail);
     const blocks = await emailBlocks(ctx.admin, await personEmails(ctx.admin, profile, loginEmail));
+    // Read separately with select("*") so this works before the column exists.
+    const { data: roles } = await ctx.admin.from("profiles").select("*").eq("id", profile.id).maybeSingle();
     res.json({
-      profile,
+      profile: { ...profile, is_gamsat_reviewer: !!(roles as { is_gamsat_reviewer?: boolean } | null)?.is_gamsat_reviewer },
       signIn: {
         email: loginEmail,
         // An added child signs in with a hidden address; their parent's email is the one that reaches them.
@@ -118,6 +121,19 @@ router.get("/admin/people/:id", async (req: Request, res: Response) => {
   } catch (err) {
     logger.error({ err }, "admin-people: load failed");
     fail(res, 500, "Couldn't load this person.");
+  }
+});
+
+// PATCH /admin/people/:id/gamsat-reviewer — { on: boolean }: may review GAMSAT questions.
+router.patch("/admin/people/:id/gamsat-reviewer", async (req: Request, res: Response) => {
+  const ctx = await requireAdmin(req, res);
+  if (!ctx) return;
+  try {
+    const r = await setGamsatReviewer(ctx.admin, pid(req), req.body);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "admin-people: reviewer toggle failed");
+    fail(res, 500, "Couldn't change their reviewer role.");
   }
 });
 
