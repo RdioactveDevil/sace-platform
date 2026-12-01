@@ -1,0 +1,38 @@
+{
+ "query": {
+  "pages": {
+   "101": {
+    "pageid": 101, "title": "File:Ride with Hitler poster.jpg",
+    "imageinfo": [{
+     "url": "https://upload.wikimedia.org/wikipedia/commons/a/a1/Ride_with_Hitler_poster.jpg",
+     "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Ride_with_Hitler_poster.jpg/400px-Ride_with_Hitler_poster.jpg",
+     "descriptionurl": "https://commons.wikimedia.org/wiki/File:Ride_with_Hitler_poster.jpg",
+     "extmetadata": {
+      "LicenseShortName": { "value": "Public domain" },
+      "Artist": { "value": "<a href=\"https://en.wikipedia.org/wiki/Weimer_Pursell\">Weimer Pursell</a>" },
+      "DateTimeOriginal": { "value": "1943" },
+      "ObjectName": { "value": "When you ride alone you ride with Hitler" }
+     }
+    }]
+   },
+   "102": {
+    "pageid": 102, "title": "File:Modern poster.jpg",
+    "imageinfo": [{
+     "url": "https://upload.wikimedia.org/wikipedia/commons/b/b2/Modern_poster.jpg",
+     "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b2/Modern_poster.jpg/400px-Modern_poster.jpg",
+     "descriptionurl": "https://commons.wikimedia.org/wiki/File:Modern_poster.jpg",
+     "extmetadata": { "LicenseShortName": { "value": "CC BY-SA 4.0" }, "ObjectName": { "value": "A modern poster" } }
+    }]
+   },
+   "103": {
+    "pageid": 103, "title": "File:Old cartoon.png",
+    "imageinfo": [{
+     "url": "https://upload.wikimedia.org/wikipedia/commons/c/c3/Old_cartoon.png",
+     "thumburl": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c3/Old_cartoon.png/400px-Old_cartoon.png",
+     "descriptionurl": "https://commons.wikimedia.org/wiki/File:Old_cartoon.png",
+     "extmetadata": { "LicenseShortName": { "value": "CC0" } }
+    }]
+   }
+  }
+ }
+}
