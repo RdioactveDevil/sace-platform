@@ -142,3 +142,9 @@ test("use refuses image formats browsers can't show", async () => {
   assert.equal(r.ok, false);
   assert.deepEqual(db.files || {}, {});
 });
+
+test("image questions are tagged from the Section 1 list", async () => {
+  const m = await import("../src/lib/visual-stimulus.ts");
+  assert.equal(m.IMAGE_SKILL_SECTION, "s1");
+  assert.match(m.WRITE_SYSTEM, /interpreting_images/);
+});

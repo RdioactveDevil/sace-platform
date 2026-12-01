@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { GAMSAT_STYLES, isGamsatStyle, styleSpec, unitSystemPrompt, parseUnit, keepUnit } from "../src/lib/gamsat-units.ts";
 import { extractJsonObject } from "../src/lib/json-latex.ts";
 
+// One Section 1 and one Section 3 skill, so the same fixture is valid for every style.
 const q = (n: number, options = ["A", "B", "C", "D"]) =>
-  Array.from({ length: n }, (_, i) => ({ question: `Q${i + 1}?`, options, answer_index: 0, solution: "s", difficulty: 3 }));
+  Array.from({ length: n }, (_, i) => ({ question: `Q${i + 1}?`, options, answer_index: 0, solution: "s", difficulty: 3, skills: ["main_idea", "reading_tables"] }));
 const unit = (stimulus: Record<string, unknown>, questions: unknown[]) => JSON.stringify({ stimulus, questions });
 const ctx = { topicName: "Poetry", subtopicName: "Imagery" };
 
@@ -109,4 +110,23 @@ test("units without the figure their format is built on are refused", () => {
   assert.notEqual(parseUnit("gamsat_data", unit({ title: "", kind: "prose", body: "x", table_data: { headers: ["a"], rows: [["1"]] } }, q(2))), null);
   assert.equal(parseUnit("gamsat_science", unit({ title: "", kind: "science", body: "x" }, q(2))), null);
   assert.notEqual(parseUnit("gamsat_science", unit({ title: "", kind: "science", body: "x", diagram: svg }, q(2))), null);
+});
+
+test("a question with no valid skill is dropped", () => {
+  const qs = [...q(3), { ...q(1)[0], question: "Q4?", skills: ["nonsense"] }];
+  assert.equal(parseUnit("gamsat_text", unit({ title: "T", kind: "prose", body: "x" }, qs))?.questions.length, 3);
+});
+
+test("unit questions keep their cleaned skills", () => {
+  const qs = q(3).map((x) => ({ ...x, skills: ["tone_attitude", "tone_attitude"] }));
+  assert.deepEqual(parseUnit("gamsat_text", unit({ title: "T", kind: "prose", body: "x" }, qs))?.questions[0].skills, ["tone_attitude"]);
+  const sci = parseUnit("gamsat_science", unit({ title: "", kind: "science", body: "x", table_data: { headers: ["a"], rows: [["1"]] } }, q(2)));
+  assert.deepEqual(sci?.questions[0].skills, ["reading_tables"]);
+});
+
+test("science prompts list the Section 3 skills", () => {
+  const p = unitSystemPrompt("gamsat_science", { topicName: "Physics", subtopicName: "Optics" });
+  assert.match(p, /calculation — Calculation/);
+  assert.doesNotMatch(p, /tone_attitude/);
+  assert.match(unitSystemPrompt("gamsat_text", ctx), /tone_attitude — Tone and attitude/);
 });

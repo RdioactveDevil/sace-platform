@@ -88,3 +88,15 @@ test("a stimulus is removed again when its questions can't be saved", async () =
   await assert.rejects(insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "science", body: "x" }, questions: qs(1) }], target));
   assert.equal((db.tables.passages || []).length, 0);
 });
+
+test("skills are saved with each question", async () => {
+  const db: FakeDb = { tables: {} };
+  await insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "prose", body: "x" }, questions: [{ ...qs(1)[0], skills: ["main_idea"] }] }], { ...target, unitPositions: true });
+  assert.deepEqual(db.tables.draft_questions[0].skills, ["main_idea"]);
+});
+
+test("older passage sets write no skills", async () => {
+  const db: FakeDb = { tables: {} };
+  await insertPassageSets(fakeSupabase(db), [{ passage: { title: "T", kind: "prose", body: "x" }, questions: qs(2) }], target);
+  assert.ok(db.tables.draft_questions.every((r) => !("skills" in r)));
+});
