@@ -65,3 +65,36 @@ test("only admins change targets", async () => {
   assert.equal((await setTopicTarget(db, { isAdmin: true }, "t1", { target: null })).status, 200);
   assert.equal(w.tables.curriculum_topics[0].target_questions, null);
 });
+
+import { fillStep } from "../src/lib/gamsat-bank.ts";
+
+test("a full topic generates nothing", async () => {
+  const w = bankWorld();
+  w.tables.curriculum_topics[0].target_questions = 4; // Biology has 3 live + 1 waiting
+  let called = 0;
+  const r = await fillStep(fakeSupabase(w), "t1", { generate: async () => { called++; return { inserted: 0, units: 0 }; } });
+  assert.deepEqual([r.status, r.body.inserted, r.body.deficit, called], [200, 0, 0, 0]);
+});
+
+test("fill targets the emptiest subtopic and the band furthest below target", async () => {
+  const w = bankWorld();
+  w.tables.curricula[0].exam_context = "Graduate entry.";
+  const seen: Record<string, unknown>[] = [];
+  const r = await fillStep(fakeSupabase(w), "t1", { generate: async (_db, o) => { seen.push(o as unknown as Record<string, unknown>); return { inserted: 4, units: 1 }; } });
+  // Biology: Cells 2 live + 1 waiting, Genetics 1 live → Genetics. Subject bands easy 1, medium 2, hard 2 → easy is furthest below 25%.
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.body.inserted, r.body.deficit, r.body.subtopic, r.body.band], [4, 2, "Genetics", "easy"]);
+  const o = seen[0] as { style: string; subtopicName: string; topicName: string; count: number; difficultyInstruction: string; examContext: string; target: Record<string, unknown> };
+  assert.deepEqual([o.style, o.topicName, o.subtopicName, o.count, o.examContext], ["gamsat_science", "Biology", "Genetics", 6, "Graduate entry."]);
+  assert.equal(o.difficultyInstruction, "All questions easy: difficulty 1–2.");
+  assert.deepEqual(o.target, { subject: "GAMSAT Section 3", topic: "Biology", subtopic: "Genetics", curriculumId: "c1", subtopicId: "s2", topicCode: "s2" });
+});
+
+test("the Visual topic is refused", async () => {
+  const w = bankWorld();
+  w.tables.curriculum_topics.push({ id: "tv", curriculum_id: "c1", name: "Visual", order_index: 2, question_style: "standard", target_questions: 45 });
+  w.tables.curriculum_subtopics.push({ id: "sv", topic_id: "tv", curriculum_id: "c1", name: "Cartoons", order_index: 0 });
+  const r = await fillStep(fakeSupabase(w), "tv", { generate: async () => ({ inserted: 9, units: 1 }) });
+  assert.deepEqual([r.status, r.body.error], [400, "Use the visual finder for this topic"]);
+  assert.equal((await fillStep(fakeSupabase(w), "nope")).status, 404);
+});

@@ -4,7 +4,7 @@
 import { Router } from "express";
 import { requireGamsatReviewer, getServiceClient } from "../lib/auth";
 import { gamsatGate } from "../lib/gamsat-access";
-import { bankStatus, setTopicTarget } from "../lib/gamsat-bank";
+import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -35,6 +35,24 @@ router.patch("/admin/gamsat/topics/:topicId/target", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] target failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/fill { topicId } — one step of Fill to target (the app loops).
+router.post("/admin/gamsat/fill", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  const topicId = String(req.body?.topicId || "");
+  try {
+    const db = getServiceClient();
+    const { data: topic } = await db.from("curriculum_topics").select("curriculum_id").eq("id", topicId).maybeSingle();
+    if (!topic) { res.status(404).json({ error: "Topic not found" }); return; }
+    if (!(await gamsatGate(caller, db, { curriculumId: String((topic as { curriculum_id: string }).curriculum_id) }))) { res.status(403).json(FORBIDDEN); return; }
+    const r = await fillStep(db, topicId);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err, topicId }, "[gamsat-bank] fill failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

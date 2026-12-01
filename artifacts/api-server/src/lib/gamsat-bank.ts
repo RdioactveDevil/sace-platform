@@ -4,6 +4,8 @@
 // what to generate next.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isGamsatStyle, styleSpec } from "./gamsat-units";
+import { generateGamsatToDrafts, MAX_UNITS_PER_REQUEST } from "./gamsat-generate";
 
 export type Band = "easy" | "medium" | "hard";
 export const BANDS: Band[] = ["easy", "medium", "hard"];
@@ -99,4 +101,45 @@ export async function setTopicTarget(db: SupabaseClient, caller: { isAdmin: bool
   const { error } = await db.from("curriculum_topics").update({ target_questions: target }).eq("id", topicId);
   if (error) return { status: 500, body: { error: error.message } };
   return { status: 200, body: { target } };
+}
+
+/** How each difficulty band is asked for when filling. */
+export const BAND_INSTRUCTION: Record<Band, string> = {
+  easy: "All questions easy: difficulty 1–2.",
+  medium: "All questions medium: difficulty 3.",
+  hard: "All questions hard: difficulty 4–5.",
+};
+
+type Generate = typeof generateGamsatToDrafts;
+type FillBody = { inserted: number; deficit: number; subtopic?: string; band?: Band; error?: string };
+
+/**
+ * One step of Fill to target for a topic: generate a request's worth of units
+ * for its emptiest subtopic, at the difficulty band the subject is shortest of.
+ * Nothing is generated when the topic is at its target.
+ */
+export async function fillStep(db: SupabaseClient, topicId: string, deps: { generate?: Generate } = {}): Promise<{ status: number; body: FillBody }> {
+  const generate = deps.generate ?? generateGamsatToDrafts;
+  const { data: topicRow } = await db.from("curriculum_topics").select("*").eq("id", topicId).maybeSingle();
+  if (!topicRow) return { status: 404, body: { inserted: 0, deficit: 0, error: "Topic not found" } };
+  const status = await bankStatus(db, String((topicRow as Obj).curriculum_id));
+  const topic = status?.topics.find((t) => t.id === topicId);
+  if (!status || !topic) return { status: 404, body: { inserted: 0, deficit: 0, error: "Not a GAMSAT topic" } };
+  if (!isGamsatStyle(topic.style)) return { status: 400, body: { inserted: 0, deficit: topic.deficit, error: "Use the visual finder for this topic" } };
+  if (topic.deficit <= 0) return { status: 200, body: { inserted: 0, deficit: 0 } };
+
+  const subId = pickSubtopic(topic.subtopics.map((s) => ({ id: s.id, count: s.live + s.waiting })));
+  const sub = topic.subtopics.find((s) => s.id === subId);
+  if (!sub) return { status: 400, body: { inserted: 0, deficit: topic.deficit, error: "This topic has no subtopics" } };
+  const band = pickBand(status.difficulty);
+  const { data: cur } = await db.from("curricula").select("*").eq("id", status.curriculumId).maybeSingle();
+  const examContext = typeof (cur as Obj | null)?.exam_context === "string" ? String((cur as Obj).exam_context) : "";
+  const count = Math.min(topic.deficit, styleSpec(topic.style).maxQ * MAX_UNITS_PER_REQUEST);
+
+  const r = await generate(db, {
+    style: topic.style, topicName: topic.name, subtopicName: sub.name, count, examContext,
+    difficultyInstruction: BAND_INSTRUCTION[band],
+    target: { subject: status.name, topic: topic.name, subtopic: sub.name, curriculumId: status.curriculumId, subtopicId: sub.id, topicCode: sub.id },
+  });
+  return { status: 200, body: { inserted: r.inserted, deficit: Math.max(0, topic.deficit - r.inserted), subtopic: sub.name, band } };
 }
