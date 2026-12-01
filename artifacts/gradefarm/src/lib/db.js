@@ -424,7 +424,7 @@ export async function getStudentQuestion(id) {
 }
 
 /** Attach each reading-comprehension question's passage (the view can't embed it). */
-async function withPassages(rows) {
+export async function withPassages(rows) {
   const ids = [...new Set((rows || []).map(r => r.passage_id).filter(Boolean))]
   if (!ids.length) return rows || []
   const byId = {}

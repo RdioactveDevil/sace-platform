@@ -118,7 +118,7 @@ function subtopicProgress(detail) {
   })))
 }
 
-export default function AdminCurriculumDetail({ curriculumId, profile, section = 'overview', onSection = () => {}, query = '', onSearch = () => {}, onBack, onGoLive, paper = null }) {
+export default function AdminCurriculumDetail({ curriculumId, profile, theme = 'dark', section = 'overview', onSection = () => {}, query = '', onSearch = () => {}, onBack, onGoLive, paper = null }) {
   const [curriculum, setCurriculum]   = useState(null)
   const [topics, setTopics]           = useState([])
   const [loading, setLoading]         = useState(true)
@@ -730,7 +730,7 @@ export default function AdminCurriculumDetail({ curriculumId, profile, section =
     review: (
       <>
         {pageTitle('Review queue', "New questions for this subject waiting for you. Students don't see them until you approve them.")}
-        <AdminReviewScreen key={curriculum.name} profile={profile} subject={curriculum.name} onChange={refreshHealth} />
+        <AdminReviewScreen key={curriculum.name} profile={profile} subject={curriculum.name} onChange={refreshHealth} theme={theme} />
       </>
     ),
     reports: (

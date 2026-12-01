@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
-import { draftToQuestionRow } from './draftApproval.js'
+import { draftToQuestionRow, draftForSave } from './draftApproval.js'
+import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
 
@@ -18,10 +19,11 @@ export async function getDraftQuestions({ status, subject } = {}) {
 
   const { data, error } = await query
   if (error) throw error
-  return (data || []).map(d => ({
+  // Each unit question carries its stimulus, so reviewers see what students will.
+  return withPassages((data || []).map(d => ({
     ...d,
     options: typeof d.options === 'string' ? JSON.parse(d.options) : d.options,
-  }))
+  })))
 }
 
 /**
@@ -31,7 +33,7 @@ export async function getDraftQuestions({ status, subject } = {}) {
 export async function upsertDraftQuestion(draft) {
   const { error } = await supabase
     .from('draft_questions')
-    .upsert(draft, { onConflict: 'id' })
+    .upsert(draftForSave(draft), { onConflict: 'id' })
   if (error) throw error
 }
 

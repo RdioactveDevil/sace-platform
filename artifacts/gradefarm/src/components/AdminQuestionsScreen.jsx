@@ -55,7 +55,7 @@ export default function AdminQuestionsScreen({ profile, tab, onReviewChange, the
       </div>
     )
   }
-  if (tab === 'review') return <AdminReviewScreen profile={profile} onChange={onReviewChange} />
+  if (tab === 'review') return <AdminReviewScreen profile={profile} onChange={onReviewChange} theme={theme} />
   if (tab === 'preview') return <AdminQuestionPreviewTab key={params.get('id') || ''} initialId={params.get('id')} theme={theme} />
   return <QuestionBank onOpen={(id) => navigate(`/admin/questions?tab=preview&id=${encodeURIComponent(id)}`)} />
 }

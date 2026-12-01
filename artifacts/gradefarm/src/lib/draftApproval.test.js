@@ -102,3 +102,15 @@ test('falls back to the topic and difficulty 3', () => {
   assert.equal(row.difficulty, 3)
   assert.equal(row.concept_tag, 'gamsat section 1|poetry|poetry')
 })
+
+test("keeps the question's place in its unit", () => {
+  assert.equal(draftToQuestionRow({ ...BASE, set_position: 2 }, 'admin_1').set_position, 2)
+})
+
+test('a draft is saved without the passage attached for display', async () => {
+  const { draftForSave } = await import('./draftApproval.js')
+  const saved = draftForSave({ ...BASE, passage_id: 'p-1', passage: { id: 'p-1', body: 'x' } })
+  assert.ok(!('passage' in saved))
+  assert.equal(saved.passage_id, 'p-1')
+  assert.equal(saved.question, BASE.question)
+})

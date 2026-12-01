@@ -11,7 +11,7 @@ const CARRIED = [
   'items', 'hotspots', 'markers', 'labels',
   'total_marks', 'marking_scheme',
   'graph', 'table_data', 'image_url', 'diagram', 'passage_id',
-  'curriculum_id', 'subtopic_id',
+  'curriculum_id', 'subtopic_id', 'set_position',
 ]
 
 /**
@@ -35,5 +35,11 @@ export function draftToQuestionRow(draft, id) {
   for (const k of CARRIED) {
     if (draft[k] !== null && draft[k] !== undefined) row[k] = draft[k]
   }
+  return row
+}
+
+/** A draft as stored: without the passage the review screen attaches for display. */
+export function draftForSave(draft) {
+  const { passage: _passage, ...row } = draft
   return row
 }
