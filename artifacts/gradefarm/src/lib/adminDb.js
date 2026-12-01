@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { draftToQuestionRow } from './draftApproval.js'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
 
@@ -71,21 +72,7 @@ export async function approveDraftQuestion(draftId, adminId) {
   }
 
   const questionId = `admin_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  const conceptTag = `${draft.subject}|${draft.topic}|${draft.subtopic || draft.topic}`.toLowerCase()
-
-  const { error: insertError } = await supabase.from('questions').insert({
-    id: questionId,
-    subject: draft.subject,
-    topic: draft.topic,
-    subtopic: draft.subtopic || draft.topic,
-    concept_tag: conceptTag,
-    difficulty: draft.difficulty ?? 3,
-    question: draft.question,
-    options: draft.options,
-    answer_index: draft.answer_index,
-    solution: draft.solution ?? '',
-    tip: null,
-  })
+  const { error: insertError } = await supabase.from('questions').insert(draftToQuestionRow(draft, questionId))
   if (insertError) {
     const hint =
       insertError.code === '42501' || insertError.message?.includes('policy')
