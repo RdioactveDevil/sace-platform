@@ -1,3 +1,4 @@
+import { sanitizeScienceFigure, describeScienceFigure, SCIENCE_FIGURE_TYPES } from "./science-figures";
 import { axisScale, sanitizeY2, sanitizeRegions, sanitizeSeries, describePlotExtras } from "./science-plot";
 import { Molecule, type MoleculeToSVGOptions } from "openchemlib";
 import { sanitizeFigure } from "./figure";
@@ -147,6 +148,7 @@ const range = (r: unknown): [number, number] | null =>
 export function sanitizeChemFigure(raw: unknown): Obj | null {
   const f = obj(typeof raw === "string" ? safeJson(raw) : raw);
   const caption = short(f.caption, 160);
+  if ((SCIENCE_FIGURE_TYPES as readonly unknown[]).includes(f.type)) return sanitizeScienceFigure(f, sanitizeChemFigure);
   if (f.type === "xy_plot") {
     const xRange = range(f.xRange), yRange = range(f.yRange);
     if (!xRange || !yRange) return null;
@@ -290,7 +292,9 @@ export function describeChemDiagram(diagram: unknown): string {
     lines.push(`Structure ${i + 1}${s.label ? ` (${s.label})` : ""}, shown as a ${s.style === "full" ? "full structural" : "skeletal"} formula: SMILES ${s.smiles}, molecular formula ${s.formula}.`);
   });
   const f = obj(d.figure);
-  if (f.type === "xy_plot") {
+  if ((SCIENCE_FIGURE_TYPES as readonly unknown[]).includes(f.type)) {
+    lines.push(describeScienceFigure(f, (fig) => describeChemDiagram({ figure: fig })));
+  } else if (f.type === "xy_plot") {
     lines.push(`Graph: x axis "${f.xLabel}" ${JSON.stringify(f.xRange)}, y axis "${f.yLabel}" ${JSON.stringify(f.yRange)}${f.showNumbers === false ? " (no numbers on the axes)" : ""}.`);
     arr(f.series).map(obj).forEach((s) => lines.push(`  ${s.kind === "points" ? "Plotted points" : s.kind === "line" ? "Straight line" : "Smooth curve"}${s.label ? ` "${s.label}"` : ""}: ${JSON.stringify(s.points)}`));
     arr(f.hlines).map(obj).forEach((l) => lines.push(`  Horizontal line at y = ${l.y}${l.label ? ` labelled "${l.label}"` : ""}`));
