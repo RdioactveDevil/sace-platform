@@ -5,7 +5,7 @@
 import { Router } from "express";
 import { requireUser } from "../lib/auth";
 import { logger } from "../lib/logger";
-import { gamsatFeedback, setTarget, practiceSet } from "../lib/gamsat-feedback";
+import { gamsatFeedback, setTarget, practiceSet, comebackSet } from "../lib/gamsat-feedback";
 
 const router = Router();
 
@@ -45,6 +45,19 @@ router.get("/gamsat/feedback/practice", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "[gamsat-feedback] practice set failed");
     res.status(500).json({ error: "Couldn't find questions for that skill" });
+  }
+});
+
+// POST /api/gamsat/comeback { missed: [question ids] } — one whole set on the skill the caller missed most.
+router.post("/gamsat/comeback", async (req, res) => {
+  const caller = await requireUser(req, res);
+  if (!caller) return;
+  try {
+    const missed = Array.isArray(req.body?.missed) ? (req.body.missed as unknown[]).map(String).slice(0, 12) : [];
+    res.json(await comebackSet(caller.admin, caller.userId, missed, Date.now()));
+  } catch (err) {
+    logger.error({ err }, "[gamsat-feedback] comeback failed");
+    res.status(500).json({ error: "Couldn't find a comeback set" });
   }
 });
 

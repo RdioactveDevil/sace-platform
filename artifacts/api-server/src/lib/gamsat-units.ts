@@ -9,8 +9,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import { CLAUDE_PASSAGE_MODEL } from "./anthropic-model";
 import { extractJsonObject } from "./json-latex";
 import { logger } from "./logger";
-import { filterVerifiedQuestions } from "./verify-question";
-import { checkExamLikeness, type ExamCheck } from "./exam-likeness";
+import { filterVerifiedQuestions, verifyQuestionPayload, withStimulus, type Verdict } from "./verify-question";
+import { describeGraph } from "./graph-spec";
+import { describeChemDiagram } from "./chem-figures";
+import { checkExamLikeness, checkExamLikenessStrict, type ExamCheck } from "./exam-likeness";
 import { calibrationFor } from "./gamsat-calibration";
 import { chemPromptLines, attachChemFigures } from "./chem-figures";
 import { sanitizeStimulus, describeStimulus, type Stimulus, type StimulusKind } from "./stimulus";
@@ -224,6 +226,50 @@ export async function produceUnit(o: UnitRequest): Promise<GamsatUnit | null> {
   const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(unit.stimulus), strict: true, context: { style: o.style } });
   const kept = verify.kept.map((q, i) => ({ ...q, checks: { answer: verify.verdicts[i] ?? null, exam: null } }));
   return keepUnit(o.style, kept) ? { stimulus: unit.stimulus, questions: kept } : null;
+}
+
+type CheckedDeps = {
+  write?: (o: UnitRequest) => Promise<GamsatUnit | null>;
+  verify?: (q: { question: string; options: string[]; answer_index: number }, limits: { maxTokens?: number; timeoutMs?: number }, imageUrl?: string) => Promise<Verdict>;
+  examAsk?: (system: string, user: string) => Promise<string>;
+};
+
+/**
+ * Write one unit and check every question, dropping nothing: each question
+ * carries its own answer verdict (null when the check failed), and `exam` is
+ * the exam-likeness result or null when that check failed. The auto-check
+ * gates (gamsat-gates.ts) decide what goes live.
+ */
+export async function produceUnitChecked(o: UnitRequest, deps: CheckedDeps = {}): Promise<{ unit: GamsatUnit; exam: ExamCheck[] | null } | null> {
+  const unit = deps.write ? await deps.write(o) : await writeUnit(o.style, o);
+  if (!unit) return null;
+  let questions = unit.questions;
+  if (o.style === "gamsat_science" && /organic|chem/i.test(o.topicName)) {
+    questions = attachChemFigures(questions as Array<PassageQuestion & { structures?: unknown }>).kept;
+  }
+  const verify = deps.verify ?? verifyQuestionPayload;
+  const stimulus = describeStimulus(unit.stimulus);
+  const imageUrl = unit.stimulus.image_url;
+  const checked = await Promise.all(questions.map(async (q) => {
+    let answer: { verdict: string; explanation: string } | null = null;
+    try {
+      const extra = [q.graph ? describeGraph(q.graph) : "", describeChemDiagram(q.diagram)].filter(Boolean).join("\n\n");
+      const v = await verify({ question: withStimulus(extra ? `${q.question}\n\n${extra}` : q.question, stimulus), options: q.options, answer_index: q.answer_index },
+        { maxTokens: 6000, timeoutMs: 120_000 }, imageUrl);
+      answer = { verdict: v.verdict, explanation: String(v.explanation ?? "") };
+    } catch (err) {
+      logger.warn({ err: (err as Error).message, style: o.style }, "[gamsat-units] answer check failed");
+    }
+    return { ...q, checks: { answer, exam: null } } as PassageQuestion;
+  }));
+  const full: GamsatUnit = { stimulus: unit.stimulus, questions: checked };
+  let exam: ExamCheck[] | null = null;
+  try {
+    exam = await checkExamLikenessStrict(full, o.style, { ask: deps.examAsk, imageUrl });
+  } catch (err) {
+    logger.warn({ err: (err as Error).message, style: o.style }, "[gamsat-units] exam check failed");
+  }
+  return { unit: full, exam };
 }
 
 /**

@@ -5,6 +5,7 @@ import { logger } from "../lib/logger";
 import { requireUser } from "../lib/auth";
 import { generateForTopic } from "./generate-questions";
 import { buildQuestionUpdate, parseOptions } from "../lib/question-edit";
+import { resolveGamsatReport, checkReportPullBack } from "../lib/gamsat-pullback";
 
 const router = Router();
 const SUPABASE_URL = "https://pslpxawrfpcuwnupdfbs.supabase.co";
@@ -65,6 +66,12 @@ async function getTopicCode(
 
 async function resolveReport(reportId: string, questionId: string) {
   const adminDb = getAdmin();
+  // GAMSAT questions belong to a set with a stimulus: fix them without breaking the set.
+  const { data: gq } = await adminDb.from("questions").select("passage_id, subject").eq("id", questionId).maybeSingle();
+  if ((gq as { passage_id?: string | null; subject?: string } | null)?.passage_id && /^GAMSAT\b/i.test(String((gq as { subject?: string }).subject || ""))) {
+    await resolveGamsatReport(adminDb, reportId, questionId);
+    return;
+  }
   try {
     await adminDb.from("question_reports").update({ ai_status: "processing" }).eq("id", reportId);
 
@@ -181,6 +188,7 @@ router.post("/report-question", async (req, res) => {
 
   // Await before responding so Vercel doesn't freeze the container mid-verification
   await resolveReport(report.id, questionId);
+  try { await checkReportPullBack(getAdmin(), questionId); } catch (err) { logger.warn({ err: (err as Error).message, questionId }, "[report-question] pull-back check failed"); }
   res.status(200).json({ ok: true, reportId: report.id });
 });
 

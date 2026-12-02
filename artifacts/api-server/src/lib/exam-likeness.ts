@@ -28,6 +28,7 @@ export type ExamCheck = { score: number; flags: string[]; note: string };
 type Ask = (system: string, user: string) => Promise<string>;
 
 const STYLE_NOTES: Record<string, string> = {
+  visual: "Section 1 visual: questions on an image (artwork, cartoon, photograph or poster), about what it suggests, its tone and its message.",
   gamsat_text: "Section 1 reading: questions about meaning, tone, attitude and the writer's purpose in a prose, poetry or drama passage.",
   gamsat_compare: "Section 1 comparing texts: questions that weigh two or more texts against each other.",
   gamsat_short: "Section 1 short stimulus: one quotation or aphorism with one or two interpretation questions.",
@@ -84,11 +85,22 @@ export function cleanExamChecks(raw: unknown, count: number): ExamCheck[] | null
 
 /** One result per question (null for all when the check fails). */
 export async function checkExamLikeness(unit: GamsatUnit, style: GamsatStyle, deps: { ask?: Ask } = {}): Promise<(ExamCheck | null)[]> {
-  const ask: Ask = deps.ask ?? ((system, user) => askUnitModel(system, user));
-  const none = unit.questions.map(() => null);
   try {
-    return cleanExamChecks(extractJsonObject(await ask(examSystemPrompt(style), unitText(unit))), unit.questions.length) ?? none;
+    return await checkExamLikenessStrict(unit, style, deps);
   } catch {
-    return none;
+    return unit.questions.map(() => null);
   }
+}
+
+/**
+ * The exam check for auto-checked sets: it throws when the check itself fails
+ * (no reply, unparseable, or the wrong number of results), so a failure is
+ * never mistaken for "no flags". Visual sets pass the image.
+ */
+export async function checkExamLikenessStrict(unit: GamsatUnit, style: GamsatStyle | "visual", deps: { ask?: Ask; imageUrl?: string } = {}): Promise<ExamCheck[]> {
+  const text = unitText(unit);
+  const ask: Ask = deps.ask ?? ((system, user) => askUnitModel(system, deps.imageUrl ? [{ type: "image", source: { type: "url", url: deps.imageUrl } }, { type: "text", text: user }] : user));
+  const checks = cleanExamChecks(extractJsonObject(await ask(examSystemPrompt(style as GamsatStyle), text)), unit.questions.length);
+  if (!checks || checks.some((c) => !c)) throw new Error("The exam check gave no usable result");
+  return checks as ExamCheck[];
 }

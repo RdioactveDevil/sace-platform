@@ -14,6 +14,7 @@ import { cohortAttempts } from "./mock-cohort";
 import { sectionOf } from "./mock-papers";
 import { settle, type SittingState } from "./mock-sitting";
 import { GAMSAT_SKILLS } from "./gamsat-skills";
+import { hiddenIds } from "./gamsat-pullback";
 
 type Obj = Record<string, unknown>;
 type Who = Pick<Caller, "userId" | "isAdmin">;
@@ -48,8 +49,11 @@ async function loadPractice(db: SupabaseClient, studentId: string, now: number):
     const { data } = await db.from("questions").select("id, subject, skills, difficulty").in("id", ids.slice(i, i + CHUNK));
     for (const q of (data || []) as Obj[]) qs.set(String(q.id), q);
   }
+  // Retired or pulled questions don't count: a wrong key shouldn't stay in a student's estimate.
+  const hidden = await hiddenIds(db, ids);
   const out: PracticeAnswer[] = [];
   for (const r of rows) {
+    if (hidden.has(String(r.question_id))) continue;
     const q = qs.get(String(r.question_id));
     const section = q ? sectionOf(String(q.subject || "")) : null;
     if (!q || !section) continue;
@@ -275,13 +279,22 @@ const RECENT_CORRECT_DAYS = 60;
  * first, then units with a wrong latest answer, then units last got right more
  * than 60 days ago; units all right within 60 days are left out.
  */
-export async function practiceSet(db: SupabaseClient, userId: string, skill: string, now: number): Promise<{ ids: string[]; subject?: string }> {
+type RankedUnit = { key: string; rank: number; taggedCount: number; ids: string[] };
+
+/**
+ * The live units that test one skill, ranked for this student: never answered
+ * first, then a wrong latest answer, then all right more than 60 days ago
+ * (all right within 60 days are left out). Hidden questions and the units in
+ * `exclude` (unit keys: passage id, or a lone question's id) are skipped.
+ */
+export async function rankUnitsForSkill(db: SupabaseClient, userId: string, skill: string, now: number, exclude: Set<string> = new Set()):
+  Promise<{ units: RankedUnit[]; subject?: string }> {
   const section = skillSection(skill);
-  if (!section) return { ids: [] };
+  if (!section) return { units: [] };
   const { data: curricula } = await db.from("curricula").select("id, name").eq("level_label", "GAMSAT");
   const matching = ((curricula || []) as Obj[]).filter((c) => sectionOf(String(c.name)) === section);
   const curriculumIds = matching.map((c) => String(c.id));
-  if (!curriculumIds.length) return { ids: [] };
+  if (!curriculumIds.length) return { units: [] };
   // The subject practice switches to, so the session loads this section's bank.
   const subject = String(matching[0].name);
   const all: Obj[] = [];
@@ -301,6 +314,7 @@ export async function practiceSet(db: SupabaseClient, userId: string, skill: str
   for (const x of all) {
     if (hidden.has(String(x.id))) continue;
     const key = String(x.passage_id || x.id);
+    if (exclude.has(key)) continue;
     units.set(key, [...(units.get(key) || []), x]);
   }
   const tagged = (x: Obj) => Array.isArray(x.skills) && (x.skills as string[]).includes(skill);
@@ -315,7 +329,7 @@ export async function practiceSet(db: SupabaseClient, userId: string, skill: str
       if (!seen || at > seen.at) latest.set(id, { correct: !!a.correct, at });
     }
   }
-  const ranked: Array<{ key: string; rank: number; taggedCount: number; ids: string[] }> = [];
+  const ranked: RankedUnit[] = [];
   for (const [key, qs] of candidates) {
     const answers = qs.map((x) => latest.get(String(x.id))).filter((a): a is { correct: boolean; at: number } => !!a);
     let rank: number;
@@ -327,12 +341,38 @@ export async function practiceSet(db: SupabaseClient, userId: string, skill: str
     ranked.push({ key, rank, taggedCount: qs.filter(tagged).length, ids: ordered.map((x) => String(x.id)) });
   }
   ranked.sort((a, b) => a.rank - b.rank || b.taggedCount - a.taggedCount || a.key.localeCompare(b.key));
+  return { units: ranked, subject };
+}
+
+/** About 10 question ids that test one skill, in whole units (see rankUnitsForSkill). */
+export async function practiceSet(db: SupabaseClient, userId: string, skill: string, now: number): Promise<{ ids: string[]; subject?: string }> {
+  const { units, subject } = await rankUnitsForSkill(db, userId, skill, now);
+  if (!subject) return { ids: [] };
   const ids: string[] = [];
-  for (const u of ranked) {
+  for (const u of units) {
     if (ids.length >= PRACTICE_SET) break;
     ids.push(...u.ids);
   }
   return { ids, subject };
+}
+
+/**
+ * A GAMSAT comeback after a set with misses: one whole unseen unit on the
+ * skill missed most (then the next skill), never the unit just missed.
+ */
+export async function comebackSet(db: SupabaseClient, userId: string, missedQuestionIds: string[], now: number): Promise<{ ids: string[]; subject?: string; skill?: string }> {
+  if (!missedQuestionIds.length) return { ids: [] };
+  const { data } = await db.from("questions").select("id, skills, passage_id").in("id", missedQuestionIds);
+  const missed = (data || []) as Obj[];
+  const exclude = new Set(missed.map((q) => String(q.passage_id || q.id)));
+  const counts = new Map<string, number>();
+  for (const q of missed) for (const sk of (Array.isArray(q.skills) ? (q.skills as string[]) : [])) counts.set(sk, (counts.get(sk) || 0) + 1);
+  const order = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([sk]) => sk);
+  for (const skill of order) {
+    const { units, subject } = await rankUnitsForSkill(db, userId, skill, now, exclude);
+    if (units.length) return { ids: units[0].ids, subject, skill };
+  }
+  return { ids: [] };
 }
 
 function skillSection(skill: string): Section | null {

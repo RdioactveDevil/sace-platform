@@ -8,6 +8,7 @@ import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
 import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion, mockUnits, removeMockUnit, resetFirstAttempt } from "../lib/mock-papers";
+import { spotCheckList, spotCheckAction, fixKey, undoFix } from "../lib/gamsat-pullback";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -160,6 +161,60 @@ router.post("/admin/mocks/attempts/:id/reset-first", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] reset first attempt failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// ── Spot-check: live auto-checked sets nobody has reviewed yet ──────────────
+
+// GET /api/admin/gamsat/spot-check?subject=
+router.get("/admin/gamsat/spot-check", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await spotCheckList(getServiceClient(), caller, String(req.query.subject || ""));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] spot-check list failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/spot-check/questions/:id/key { answerIndex, solution }
+router.post("/admin/gamsat/spot-check/questions/:id/key", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await fixKey(getServiceClient(), caller, String(req.params.id), req.body);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] fix key failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/spot-check/:passageId/undo { fixIndex }
+router.post("/admin/gamsat/spot-check/:passageId/undo", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await undoFix(getServiceClient(), caller, String(req.params.passageId), Number(req.body?.fixIndex));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] undo fix failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/spot-check/:passageId { action: "ok" | "retire" }
+router.post("/admin/gamsat/spot-check/:passageId", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await spotCheckAction(getServiceClient(), caller, String(req.params.passageId), String(req.body?.action || ""));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] spot-check action failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

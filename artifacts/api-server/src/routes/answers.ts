@@ -15,6 +15,7 @@ import { CLAUDE_MODEL, CLAUDE_THINKING } from "../lib/anthropic-model";
 import { checkAiQuota } from "../lib/ai-quota";
 import { bonusXP, isBonusPick } from "../lib/bonus";
 import { solutionAllowed } from "../lib/solution-access";
+import { visibleTo, checkAnswerPullBack } from "../lib/gamsat-pullback";
 
 /**
  * Answers are marked here, not in the app (migration 20261110000000).
@@ -88,7 +89,8 @@ async function readableIds(caller: Caller, ids: string[]): Promise<Set<string>> 
     if (error) throw error;
     for (const id of (data as string[] | null) || []) out.add(typeof id === "string" ? id : String((id as Record<string, unknown>).readable_question_ids_for ?? ""));
   }
-  return out;
+  // GAMSAT sets retired or pulled back (and questions hidden by a report fix) are never served to students.
+  return visibleTo(caller.admin, false, out);
 }
 
 /**
@@ -174,6 +176,8 @@ async function recordAnswer(admin: SupabaseClient, userId: string, questionId: s
     p_selected: selected, p_session_id: sessionId, p_time_ms: ms,
   });
   if (error) throw error;
+  // An auto-checked GAMSAT set whose key students keep disagreeing with is pulled for review.
+  try { await checkAnswerPullBack(admin, questionId); } catch (err) { logger.warn({ err: (err as Error).message, questionId }, "[answers] pull-back check failed"); }
 }
 
 // What award_xp_for returns (migration 20261111000001_engagement): the totals
