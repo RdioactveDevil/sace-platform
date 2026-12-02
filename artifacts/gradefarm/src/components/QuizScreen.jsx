@@ -1167,7 +1167,7 @@ export default function QuizScreen({
         if (r.status === 'done' && r.questions?.length && typeof onBankQuestionsAdded === 'function') onBankQuestionsAdded(r.questions)
         if (lowestSubtopic && (r.status === 'capped' || r.status === 'failed' || (r.status === 'done' && !r.questions?.length))) prefetchBarrenSubtopicsRef.current.add(lowestSubtopic)
         // Another run is writing for this topic: pick up what it publishes, then allow another top-up.
-        if (r.status === 'busy') {
+        if (r.status === 'busy' || r.status === 'lost') {
           const since = Date.now()
           setTimeout(async () => {
             const st = await fetchTopUpStatus(subject, topicCode, since - 60_000)
