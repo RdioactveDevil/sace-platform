@@ -14,6 +14,7 @@ import { cohortAttempts } from "./mock-cohort";
 import { sectionOf } from "./mock-papers";
 import { settle, type SittingState } from "./mock-sitting";
 import { GAMSAT_SKILLS } from "./gamsat-skills";
+import { hiddenIds } from "./gamsat-pullback";
 
 type Obj = Record<string, unknown>;
 type Who = Pick<Caller, "userId" | "isAdmin">;
@@ -48,8 +49,11 @@ async function loadPractice(db: SupabaseClient, studentId: string, now: number):
     const { data } = await db.from("questions").select("id, subject, skills, difficulty").in("id", ids.slice(i, i + CHUNK));
     for (const q of (data || []) as Obj[]) qs.set(String(q.id), q);
   }
+  // Retired or pulled questions don't count: a wrong key shouldn't stay in a student's estimate.
+  const hidden = await hiddenIds(db, ids);
   const out: PracticeAnswer[] = [];
   for (const r of rows) {
+    if (hidden.has(String(r.question_id))) continue;
     const q = qs.get(String(r.question_id));
     const section = q ? sectionOf(String(q.subject || "")) : null;
     if (!q || !section) continue;
