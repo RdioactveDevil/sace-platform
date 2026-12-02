@@ -38,6 +38,7 @@ import ReviewScreen      from './components/ReviewScreen'
 import MocksScreen       from './components/MocksScreen'
 import MockResults       from './components/MockResults'
 import { isGamsatSubject } from './lib/mockSitting'
+import GamsatFeedback from './components/GamsatFeedback'
 import TutorRoute        from './components/TutorRoute'
 import { applySoundsSetting } from './lib/sounds'
 import InfinityLoader from './components/InfinityLoader'
@@ -1093,11 +1094,11 @@ function AppShellScreens({
           onOpenLesson={(lessonTopic) => openInLearn({ type: 'lesson', topic: lessonTopic })} />
       </div>}
       {wasOpened('my-stats') && <div style={show('my-stats')}>
-        <ProfileScreen {...commonProps} view="stats"
+        {isGamsatSubject(subject) ? <div style={{ padding: '18px 16px' }}><GamsatFeedback mode="student" onStartSession={onStartSession} /></div> : <ProfileScreen {...commonProps} view="stats"
           profile={profile} questions={questions} subject={subject}
           struggleMap={struggleMap} embedded
           onStartSession={onStartSession}
-          onOpenLesson={(lessonTopic) => openInLearn({ type: 'lesson', topic: lessonTopic })} />
+          onOpenLesson={(lessonTopic) => openInLearn({ type: 'lesson', topic: lessonTopic })} />}
       </div>}
       <div style={onPortal ? show(screen) : { display: 'none' }}>
         <StudentPortalScreen profile={profile} theme={theme} active={onPortal} hasTutoring={hasTutoring} onStartSession={onStartSession} />
