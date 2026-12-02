@@ -114,12 +114,31 @@ Today:
    on a pulled set restores it.
    - A reviewed set is never pulled back automatically *(my call)*. Later
      reports still appear on it in Spot-check, but it stays live.
-   - **Reports on GAMSAT questions** *(my call)*: the report route's automatic
-     fixes (dismiss, rewrite the key, delete or regenerate one question) are
-     skipped for any question with a passage. They act on one question inside
-     a unit, and the AI check sees only the passage text, not its image or
-     chart. The AI verdict is still recorded on the report for the reviewer.
-     The report stays open, and Spot-check closes it.
+   - **Reports on GAMSAT questions get automatic fixes too** (owner's request),
+     adapted so they never break a set:
+     - **The check sees the whole stimulus:** the report check gets the
+       passage's text, parts, image, table, chart and diagram, through the
+       same verifier the generator uses, which sees images.
+     - **Key looks right:** the report is dismissed, as now.
+     - **Key looks wrong:** `answer_index` and the solution are rewritten on
+       the live question, as now.
+     - **Question looks bad:** that one question is *hidden*, not deleted
+       (`curriculum_hidden_questions`, reason `auto_removed`), so the set keeps
+       its `set_position`s. If hiding it would leave the set under its format's
+       minimum, or a part's `from_position` points at it, the whole set is
+       pulled back instead (hidden, reason `pulled_back`, and sent to
+       Spot-check).
+     - **No single-question regeneration** for questions with a passage: the
+       background top-up writes new whole sets instead.
+     - Every automatic fix is recorded on the set and shown in Spot-check as
+       "Auto-fixed", with what changed: the old and new key, or the hidden
+       question. A reviewer can undo it there by restoring the old key or
+       unhiding the question.
+     - Fixes apply to live practice questions only, never to mock questions,
+       which live in separate tables.
+     - Pull-back still counts every report since the set went live, whatever
+       its outcome, so an unreviewed set that keeps drawing reports is pulled
+       even if each report was auto-dismissed.
    - **Hidden means hidden on the server too:** a hidden question is refused
      where questions are served (for example `/answers/present`), so a
      session already open can't keep serving a pulled set.
@@ -250,12 +269,20 @@ Today:
   - `POST /api/admin/gamsat/spot-check/:passageId { action: "ok" | "retire" }`
   - `POST /api/admin/gamsat/spot-check/questions/:id/key { answerIndex, solution }`
   - "ok", "retire" and "key" all close the set's open reports.
+  - `POST /api/admin/gamsat/spot-check/:passageId/undo { fixId }` restores an
+    automatic fix.
   - These use the GAMSAT reviewer subject scoping from piece 3.
 - `POST /api/admin/gamsat/seed { curriculumId, topicId? }`
   - Admins only. Runs one batch and reports progress; the app repeats until
     each topic reaches its seed target.
-- **Report route:** gets a branch for questions with a passage: record the AI
-  verdict, apply no automatic fix, leave the report open.
+- **Report route:** gets a branch for questions with a passage:
+  - the check is given the full stimulus;
+  - the key fix is as today;
+  - "bad question" hides that question, or pulls the set back when hiding
+    would break it;
+  - there is no regeneration;
+  - each fix is recorded in `passages.gate_report` (or a `fix_log` jsonb) for
+    Spot-check, and Spot-check gets an "Undo fix" action.
 - **Pull-back:** checked when a report is filed (report route) and when a
   first answer is recorded for an auto-checked question. The answer check is
   cheap: it runs only at the 20th answer and every 10th after that.
