@@ -324,7 +324,7 @@ export async function seedStep(db: SupabaseClient, c: Who, body: unknown, now: n
   let si = 0;
   subList.forEach((s, i) => { if ((perSub.get(String(s.id))?.size || 0) < (perSub.get(String(subList[si].id))?.size || 0)) si = i; });
   const target = await resolveTarget(db, subject, `T${ti + 1}.${si + 1}`);
-  if (!target) return { status: 400, body: { error: `${topic.name} isn't set up for generation` } };
+  if (!target) return { status: 400, body: { error: `${topic.name} isn't set up for generation`, topic: topic.name } };
   const claim = await claimRun(db, target, c.userId, "seed", now);
   if (!claim.ok) return { status: 200, body: { topic: topic.name, liveSets: counts.get(String(topic.name)) || 0, target: SEED_SETS, done: false, busy: true } };
   await runTopUp(db, target, claim.runId, deps);
