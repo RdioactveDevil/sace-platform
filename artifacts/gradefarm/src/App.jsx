@@ -36,6 +36,7 @@ import AdminRoute        from './components/AdminRoute'
 import ReviewerRoute     from './components/ReviewerRoute'
 import ReviewScreen      from './components/ReviewScreen'
 import MocksScreen       from './components/MocksScreen'
+import MockResults       from './components/MockResults'
 import { isGamsatSubject } from './lib/mockSitting'
 import TutorRoute        from './components/TutorRoute'
 import { applySoundsSetting } from './lib/sounds'
@@ -1993,6 +1994,15 @@ function AppInner() {
       ))}
 
       {/* GAMSAT mocks: the server checks access to both GAMSAT sections. */}
+      <Route path="/mocks/attempts/:attemptId" element={
+        !(user && profile)
+          ? <Navigate to="/home" replace />
+          : <AppShell {...shellProps}>
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+                <MockResults theme={theme} />
+              </div>
+            </AppShell>
+      } />
       {['/mocks', '/mocks/:paperId/:sitting'].map(path => (
         <Route key={path} path={path} element={
           !(user && profile)
