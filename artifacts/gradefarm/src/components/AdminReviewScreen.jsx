@@ -10,6 +10,7 @@ import { adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
 import { liveWarning, needsRecheck, afterRecheck, withStimulusDiagram } from '../lib/graphEditor'
 import { isGamsatDraft, decideInQueue } from '../lib/reviewAccess'
+import { clearStaleCheck, disputed } from '../lib/unitReview'
 import { skillListForSubject } from '../lib/gamsatSkills'
 import { toggleSkill, MAX_SKILLS } from '../lib/skillChips'
 import { Check, X } from 'lucide-react'
@@ -199,7 +200,7 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     if (!editState) return
     setSaving(true)
     try {
-      await upsertDraftQuestion(editState)
+      await upsertDraftQuestion(clearStaleCheck(selected, editState))
       const updatedDrafts = drafts.map(d => (String(d.id) === String(editState.id) ? { ...editState } : d))
       setDrafts(updatedDrafts)
       setSelected({ ...editState })
@@ -243,11 +244,14 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     setActionError(null)
     setActionOk(null)
     try {
+      let saved = target
       if (editState && String(editState.id) === String(draftId)) {
-        await upsertDraftQuestion(editState)
+        saved = clearStaleCheck(selected, editState)
+        await upsertDraftQuestion(saved)
       }
       // GAMSAT drafts go through the server, which publishes a unit only once all its questions are decided.
       if (target && isGamsatDraft(target)) {
+        if (disputed(saved) && !(await confirmDialog("The answer checker disputes this answer, or hasn't checked it. Approve it anyway?", { title: 'Approve a disputed answer?', confirm: 'Approve anyway' }))) return
         const message = await decideInQueue(target, 'approve', adminApiPost)
         closePanel()
         setActionOk(message)

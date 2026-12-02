@@ -98,3 +98,15 @@ test("the Visual topic is refused", async () => {
   assert.deepEqual([r.status, r.body.error], [400, "Use the visual finder for this topic"]);
   assert.equal((await fillStep(fakeSupabase(w), "nope")).status, 404);
 });
+
+test("a failed count is an error, not zero", async () => {
+  const w = bankWorld();
+  const db = fakeSupabase(w);
+  const broken = new Proxy(db, { get(t, k) {
+    if (k !== "from") return Reflect.get(t, k);
+    return (table: string) => (table === "questions"
+      ? { select: () => ({ eq: () => ({ order: () => ({ range: () => Promise.resolve({ data: null, error: { message: "timeout" } }) }), range: () => Promise.resolve({ data: null, error: { message: "timeout" } }) }) }) }
+      : t.from(table));
+  } }) as typeof db;
+  await assert.rejects(bankStatus(broken, "c1"), /timeout/);
+});

@@ -17,6 +17,15 @@ type Result = { status: number; body: Record<string, unknown> };
 const WIKIQUOTE_API = "https://en.wikiquote.org/w/api.php";
 const USER_AGENT = "GradeFarm quote check (https://gradefarm.com)";
 export const THEMES_PER_TASK = 20;
+const LOOKUP_TIMEOUT_MS = 8000;
+const NOT_THEIRS = /^=+\s*(Misattributed|Disputed|Attributed|Quotes about|About)\b/im;
+
+/** A Wikiquote page's wikitext up to the first section of quotes that aren't the person's own. */
+export function ownQuotes(wikitext: string | undefined): string | undefined {
+  if (!wikitext) return wikitext;
+  const m = NOT_THEIRS.exec(wikitext);
+  return m ? wikitext.slice(0, m.index) : wikitext;
+}
 
 /** Lower case, letters and digits only, single spaces: so punctuation and quote marks don't matter. */
 export function normaliseQuote(s: string): string {
@@ -32,11 +41,13 @@ export async function verifyQuote(q: Quote, deps: { fetch?: typeof fetch } = {})
   const plain: Quote = { text: q.text, attribution: q.attribution, verified: false };
   try {
     const url = `${WIKIQUOTE_API}?action=parse&page=${encodeURIComponent(q.attribution)}&prop=wikitext&format=json&redirects=1`;
-    const res = await f(url, { headers: { "User-Agent": USER_AGENT } });
+    const res = await f(url, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) });
     if (!res.ok) return plain;
     const data = (await res.json()) as { parse?: { title?: string; wikitext?: { "*"?: string } | string } };
     const wt = data.parse?.wikitext;
-    const text = typeof wt === "string" ? wt : wt?.["*"];
+    // Only the person's own quotations count: stop at the sections listing
+    // misattributed, disputed or merely attributed quotes, or quotes about them.
+    const text = ownQuotes(typeof wt === "string" ? wt : wt?.["*"]);
     const needle = normaliseQuote(q.text);
     if (!data.parse?.title || !text || needle.length < 8 || !normaliseQuote(text).includes(needle)) return plain;
     return { ...plain, verified: true, source_url: `https://en.wikiquote.org/wiki/${encodeURIComponent(data.parse.title.replace(/ /g, "_")).replace(/%2F/g, "/")}` };

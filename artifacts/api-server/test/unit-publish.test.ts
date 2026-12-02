@@ -93,3 +93,19 @@ test("the server's draft-to-question row matches the app's", async () => {
     answer_indices: [0], answer: "x", tolerance: 0.1, unit: "m", accept: ["x"], case_sensitive: false, items: [], hotspots: [], markers: [], labels: [], total_marks: 1, marking_scheme: "m" };
   assert.deepEqual(draftRowToQuestion(full, "id1"), app.draftToQuestionRow(full, "id1"));
 });
+
+test("two publishes of the same unit at once put each question live only once", async () => {
+  const w = world();
+  const db = fakeSupabase(w);
+  const [a, b] = await Promise.all([publishUnit(db, "p1", "r1"), publishUnit(db, "p1", "r2")]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  assert.equal(w.tables.questions.length, 3);
+});
+
+test("a single question approved twice at once goes live once", async () => {
+  const w = world();
+  w.tables.draft_questions.push(draft(9, null, { id: "solo", passage_id: null, set_position: null }));
+  const db = fakeSupabase(w);
+  await Promise.all([decideDraft(db, "solo", { decision: "approve" }, "a"), decideDraft(db, "solo", { decision: "approve" }, "b")]);
+  assert.equal(w.tables.questions.length, 1);
+});

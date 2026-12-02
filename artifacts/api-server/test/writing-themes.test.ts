@@ -94,3 +94,23 @@ test("an edited quote is no longer marked verified by Wikiquote", async () => {
   const stored = w.tables.writing_themes[0].quotes as Array<{ verified: boolean }>;
   assert.deepEqual(stored.map((q) => q.verified), [false, true, true, true]);
 });
+
+test("a quote found only under Misattributed or Disputed isn't verified", async () => {
+  const wikitext = "== Quotes ==\n* Real thing he said.\n== Misattributed ==\n* Insanity is doing the same thing over and over again and expecting different results.\n";
+  const q = await verifyQuote({ text: "Insanity is doing the same thing over and over again and expecting different results.", attribution: "Albert Einstein", verified: false }, { fetch: fetchOf(page("Albert Einstein", wikitext)) });
+  assert.equal(q.verified, false);
+  const real = await verifyQuote({ text: "Real thing he said.", attribution: "Albert Einstein", verified: false }, { fetch: fetchOf(page("Albert Einstein", wikitext)) });
+  assert.equal(real.verified, true);
+  for (const h of ["Disputed", "Attributed", "Quotes about Albert Einstein", "About Einstein"]) {
+    const t = await verifyQuote({ text: "Something only others said here.", attribution: "Albert Einstein", verified: false }, { fetch: fetchOf(page("Albert Einstein", `== Quotes ==\n* x\n=== ${h} ===\n* Something only others said here.`)) });
+    assert.equal(t.verified, false, h);
+  }
+});
+
+test("the Wikiquote lookup has a time limit", async () => {
+  let signal: unknown;
+  await verifyQuote({ text: "Imagination is more important than knowledge.", attribution: "Albert Einstein", verified: false }, {
+    fetch: (async (_url: string, init?: { signal?: unknown }) => { signal = init?.signal; return page("Albert Einstein", "x"); }) as unknown as typeof fetch,
+  });
+  assert.ok(signal instanceof AbortSignal);
+});

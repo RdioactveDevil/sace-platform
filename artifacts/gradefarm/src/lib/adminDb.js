@@ -450,3 +450,14 @@ export async function countLiveQuestionsForPassage(passageId) {
   if (error) throw error
   return count || 0
 }
+
+/**
+ * Save changed fields on a draft that is still waiting (see unitReview.editPatch);
+ * refuses when someone has already published or rejected it.
+ */
+export async function updatePendingDraft(id, patch) {
+  if (!patch || !Object.keys(patch).length) return
+  const { data, error } = await supabase.from('draft_questions').update(patch).eq('id', id).eq('status', 'pending').select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This question has already been reviewed, so the edit was not saved.')
+}

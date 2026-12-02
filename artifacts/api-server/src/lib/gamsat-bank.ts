@@ -48,10 +48,12 @@ export function pickBand(counts: Record<Band, number>): Band {
 }
 
 /** Every row a query returns, a page at a time (the database returns at most 1000 per request). */
-async function all(query: () => { range: (a: number, b: number) => PromiseLike<{ data: unknown; error: unknown }> }): Promise<Obj[]> {
+async function all(query: () => { order: (c: string) => { range: (a: number, b: number) => PromiseLike<{ data: unknown; error: { message?: string } | null }> } }): Promise<Obj[]> {
   const out: Obj[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data } = await query().range(from, from + PAGE - 1);
+    // Ordered so pages don't overlap; a failed count is an error, never a zero.
+    const { data, error } = await query().order("id").range(from, from + PAGE - 1);
+    if (error) throw new Error(`Couldn't count the bank: ${error.message || "query failed"}`);
     const rows = (data || []) as Obj[];
     out.push(...rows);
     if (rows.length < PAGE) return out;

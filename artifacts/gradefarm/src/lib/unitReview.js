@@ -73,3 +73,34 @@ export const FLAG_LABEL = {
   ambiguous_best_answer: 'Two answers are defensible',
   low_exam_score: 'Low exam-likeness score',
 }
+
+/** Fields a reviewer can edit on a draft; nothing else (status, decision, checks) is written from the editor. */
+const EDITABLE = ['question', 'options', 'answer_index', 'solution', 'skills', 'difficulty']
+/** Changing these changes what the answer check judged, so its verdict no longer stands. */
+const KEY_FIELDS = ['question', 'options', 'answer_index']
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
+/**
+ * The update for an edited draft: only the fields that changed. When the stem,
+ * options or key changed, the stored answer check is cleared, so "Approve
+ * unit" holds the question until it is re-checked.
+ */
+export function editPatch(original, edited) {
+  const patch = {}
+  for (const k of EDITABLE) if (!same(original?.[k], edited?.[k])) patch[k] = edited[k]
+  if (Array.isArray(patch.skills) && patch.skills.length === 0) patch.skills = null
+  if (KEY_FIELDS.some(k => k in patch) && original?.checks?.answer) patch.checks = { ...original.checks, answer: null }
+  return patch
+}
+
+/** A unit (with a stimulus) whose questions all have a decision, so it can be published. */
+export const readyToPublish = (unit) => !!unit.passageId && unit.questions.length > 0 && unit.questions.every(q => q.decision)
+
+/** The answer checker disputes this question's key, or hasn't checked it. */
+export const disputed = (q) => q?.checks?.answer?.verdict !== 'correct'
+
+/** The old review queue saves the whole draft: drop the stored answer verdict when the stem, options, key or graph changed. */
+export function clearStaleCheck(original, edited) {
+  const changed = [...KEY_FIELDS, 'diagram'].some(k => !same(original?.[k], edited?.[k]))
+  return changed && edited?.checks?.answer ? { ...edited, checks: { ...edited.checks, answer: null } } : edited
+}

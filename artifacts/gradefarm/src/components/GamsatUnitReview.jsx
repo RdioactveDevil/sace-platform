@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getDraftQuestions, upsertDraftQuestion } from '../lib/adminDb'
+import { getDraftQuestions, updatePendingDraft } from '../lib/adminDb'
 import { adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
-import { groupUnits, sortUnits, questionFlags, bulkApprovable, FLAG_LABEL } from '../lib/unitReview'
+import { groupUnits, sortUnits, questionFlags, bulkApprovable, editPatch, readyToPublish, disputed, FLAG_LABEL } from '../lib/unitReview'
 import { skillListForSubject } from '../lib/gamsatSkills'
 import { toggleSkill, MAX_SKILLS } from '../lib/skillChips'
 import { ui, chip, btn, note, FONT_B } from '../lib/adminUi'
@@ -65,7 +65,7 @@ function QuestionEditor({ q, onSave, onCancel }) {
         <button type="button" style={btn('primary')} onClick={() => onSave(d)}>Save</button>
         <button type="button" style={btn('secondary')} onClick={onCancel}>Cancel</button>
       </div>
-      <div style={ui.hint}>Saving changes the question but not its stored check; use "Re-check answers" on the unit afterwards.</div>
+      <div style={ui.hint}>Changing the question, options or right answer clears its answer check: use "Re-check answers" on the unit afterwards.</div>
     </div>
   )
 }
@@ -117,7 +117,7 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
   }
 
   const approveOne = async (unit, q) => {
-    if (q.checks?.answer?.verdict !== 'correct' && !(await confirmDialog(DISPUTED, { title: 'Approve a disputed answer?', confirm: 'Approve anyway' }))) return
+    if (disputed(q) && !(await confirmDialog(DISPUTED, { title: 'Approve a disputed answer?', confirm: 'Approve anyway' }))) return
     await decide(unit, [q.id], 'approve')
   }
 
@@ -132,8 +132,19 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
     setBusy('')
   }
 
-  const saveEdit = async (d) => {
-    try { await upsertDraftQuestion(d); setEditing(null); await load() } catch (e) { setError(`Couldn't save: ${e.message}`) }
+  // Only changed fields are saved; changing the stem, options or key clears the answer check (re-check it).
+  const saveEdit = async (original, d) => {
+    try { await updatePendingDraft(original.id, editPatch(original, d)); setEditing(null); await load() } catch (e) { setError(`Couldn't save: ${e.message}`) }
+  }
+
+  const publish = async (unit) => {
+    setBusy(unit.key)
+    try {
+      const r = await adminApiPost(`/api/admin/gamsat/units/${unit.passageId}/publish`, {})
+      say(unit.key, 'success', `Published ${r.published} question${r.published === 1 ? '' : 's'}.`)
+      await load()
+    } catch (e) { say(unit.key, 'danger', e.message) }
+    setBusy('')
   }
 
   // Keyboard: a approve unit, r reject first undecided question, j/k next/previous unit.
@@ -177,7 +188,7 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
                   {q.decision && <span style={{ fontWeight: 700, color: q.decision === 'approve' ? 'var(--t-success)' : 'var(--t-danger)' }}>{q.decision === 'approve' ? 'Approved' : 'Rejected'}</span>}
                 </div>
                 {editing === q.id ? (
-                  <QuestionEditor q={q} onSave={saveEdit} onCancel={() => setEditing(null)} />
+                  <QuestionEditor q={q} onSave={(d) => saveEdit(q, d)} onCancel={() => setEditing(null)} />
                 ) : (
                   <>
                     <div style={{ fontSize: 14, marginBottom: 6 }}><MathText text={q.question || ''} /></div>
@@ -200,7 +211,9 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
               </div>
             ))}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--t-border)', paddingTop: 12 }}>
-              <button type="button" style={btn('primary', !!busy)} disabled={!!busy} onClick={() => approveUnit(unit)}>Approve unit</button>
+              {readyToPublish(unit)
+                ? <button type="button" style={btn('primary', !!busy)} disabled={!!busy} onClick={() => publish(unit)}>Publish unit</button>
+                : <button type="button" style={btn('primary', !!busy)} disabled={!!busy} onClick={() => approveUnit(unit)}>Approve unit</button>}
               <button type="button" style={btn('secondary', !!busy)} disabled={!!busy} onClick={() => recheck(unit)}>{busy === unit.key ? 'Working…' : 'Re-check answers'}</button>
               <button type="button" style={{ ...btn('danger', !!busy), marginLeft: 'auto' }} disabled={!!busy}
                 onClick={() => decide(unit, unit.questions.filter(q => !q.decision).map(q => q.id), 'reject')}>Reject unit</button>

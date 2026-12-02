@@ -47,3 +47,40 @@ test('an existing draft saves with a plain update (reviewers have no insert)', (
   assert.deepEqual(draftSaveCall({ id: 'd1', question: 'Q', passage: { id: 'p' }, skills: [] }), { method: 'update', id: 'd1', row: { question: 'Q', skills: null } })
   assert.deepEqual(draftSaveCall({ question: 'New' }), { method: 'insert', id: null, row: { question: 'New' } })
 })
+
+import { editPatch, readyToPublish, disputed } from './unitReview.js'
+
+test('editing the key, options or stem clears the answer check; other edits keep it', () => {
+  const orig = { id: 'd1', status: 'pending', decision: null, question: 'Q?', options: ['a', 'b'], answer_index: 0, solution: 's', skills: ['x'], checks: { answer: { verdict: 'correct', explanation: '' }, exam: { score: 4, flags: [], note: '' } } }
+  const keyChanged = editPatch(orig, { ...orig, answer_index: 1 })
+  assert.deepEqual(keyChanged, { answer_index: 1, checks: { answer: null, exam: { score: 4, flags: [], note: '' } } })
+  assert.deepEqual(editPatch(orig, { ...orig, solution: 'better', skills: ['x', 'y'] }), { solution: 'better', skills: ['x', 'y'] })
+  assert.deepEqual(editPatch(orig, { ...orig, options: ['a', 'c'] }).checks.answer, null)
+  // Status, decision and stale checks are never written back from the editor.
+  const p = editPatch(orig, { ...orig, status: 'approved', decision: 'approve', question: 'Q2?' })
+  assert.equal('status' in p, false)
+  assert.equal('decision' in p, false)
+  assert.deepEqual(editPatch(orig, { ...orig, skills: [] }), { skills: null })
+})
+
+test('a unit with every question decided can be published', () => {
+  assert.equal(readyToPublish({ passageId: 'p1', questions: [{ decision: 'approve' }, { decision: 'reject' }] }), true)
+  assert.equal(readyToPublish({ passageId: 'p1', questions: [{ decision: 'approve' }, { decision: null }] }), false)
+  assert.equal(readyToPublish({ passageId: null, questions: [{ decision: 'approve' }] }), false)
+})
+
+test('a question the checker disputes or never checked counts as disputed', () => {
+  assert.equal(disputed({ checks: { answer: { verdict: 'correct' } } }), false)
+  assert.equal(disputed({ checks: { answer: { verdict: 'wrong_answer' } } }), true)
+  assert.equal(disputed({ checks: null }), true)
+})
+
+import { clearStaleCheck } from './unitReview.js'
+
+test('the old queue clears the answer check when the key or graph changes', () => {
+  const orig = { question: 'Q', options: ['a'], answer_index: 0, diagram: { figure: 1 }, checks: { answer: { verdict: 'correct' }, exam: null } }
+  assert.equal(clearStaleCheck(orig, { ...orig, topic: 'new' }).checks.answer.verdict, 'correct')
+  assert.equal(clearStaleCheck(orig, { ...orig, diagram: { figure: 2 } }).checks.answer, null)
+  assert.equal(clearStaleCheck(orig, { ...orig, answer_index: 1 }).checks.answer, null)
+  assert.equal(clearStaleCheck({ ...orig, checks: null }, { ...orig, checks: null, answer_index: 1 }).checks, null)
+})

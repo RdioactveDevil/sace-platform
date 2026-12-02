@@ -96,23 +96,42 @@ async function insertLive(db: SupabaseClient, drafts: Obj[]): Promise<void> {
   }
 }
 
-/** Publish a unit whose questions are all decided; 409 with the reason when it can't be. */
+/** Put claimed drafts back to waiting (when publishing stops part-way). */
+async function release(db: SupabaseClient, ids: string[]): Promise<void> {
+  for (const id of ids) await db.from("draft_questions").update({ status: "pending" }).eq("id", id).eq("status", "publishing");
+}
+
+/**
+ * Publish a unit whose questions are all decided; 409 with the reason when it
+ * can't be. The unit's waiting drafts are first claimed in one update
+ * (status 'publishing'), so two reviewers publishing at once can't both put
+ * the same questions live: the second finds nothing to claim.
+ */
 export async function publishUnit(db: SupabaseClient, passageId: string, reviewerId: string): Promise<Result> {
-  const { data: rows } = await db.from("draft_questions").select("*").eq("passage_id", passageId).eq("status", "pending");
-  const drafts = (rows || []) as Obj[];
+  const { data: claimedRows, error: claimErr } = await db.from("draft_questions").update({ status: "publishing" }).eq("passage_id", passageId).eq("status", "pending").select("*");
+  if (claimErr) return { status: 500, body: { error: claimErr.message } };
+  const drafts = (claimedRows || []) as Obj[];
   if (!drafts.length) return { status: 409, body: { error: "Nothing in this unit is waiting" } };
+  const ids = drafts.map((d) => String(d.id));
+  const refuse = async (error: string): Promise<Result> => { await release(db, ids); return { status: 409, body: { error } }; };
+
   const { data: passage } = await db.from("passages").select("*").eq("id", passageId).maybeSingle();
   const parts = (Array.isArray((passage as Obj | null)?.parts) ? (passage as Obj).parts : []) as StimulusPart[];
   const plan = planUnitPublish(drafts, parts, await minQuestionsFor(db, drafts[0]));
-  if (!plan.ok) return { status: 409, body: { error: plan.reason } };
+  if (!plan.ok) return refuse(plan.reason);
 
   const byId = new Map(drafts.map((d) => [String(d.id), d]));
   const approved: Obj[] = plan.approve.map((a) => ({ ...byId.get(a.id)!, set_position: a.position }));
   for (const d of approved) {
     const why = notReady(d, `Question ${pos(byId.get(String(d.id))!)}`);
-    if (why) return { status: 409, body: { error: why } };
+    if (why) return refuse(why);
   }
-  await insertLive(db, approved);
+  try {
+    await insertLive(db, approved);
+  } catch (err) {
+    await release(db, ids);
+    throw err;
+  }
   const now = new Date().toISOString();
   for (const d of approved) {
     await db.from("draft_questions").update({ status: "approved", set_position: d.set_position, reviewed_at: now, reviewed_by: reviewerId }).eq("id", d.id as string);
@@ -149,7 +168,15 @@ export async function decideDraft(db: SupabaseClient, id: string, body: unknown,
   if (decision === null) return { status: 200, body: { decision, published: 0 } };
   const why = notReady(d, "This question");
   if (why) return { status: 409, body: { error: why } };
-  await insertLive(db, [d]);
+  // Claim it first, so approving twice at once can't put it live twice.
+  const { data: claimed } = await db.from("draft_questions").update({ status: "publishing" }).eq("id", id).eq("status", "pending").select("id");
+  if (!claimed || !(claimed as Obj[]).length) return { status: 409, body: { error: "This question has already been reviewed" } };
+  try {
+    await insertLive(db, [d]);
+  } catch (err) {
+    await release(db, [id]);
+    throw err;
+  }
   await db.from("draft_questions").update({ status: "approved", reviewed_at: now, reviewed_by: reviewerId }).eq("id", id);
   return { status: 200, body: { decision, published: 1 } };
 }
