@@ -12,6 +12,7 @@ import { QuestionPanel } from './AdminQuestionPanel'
 import { searchQuestions, transcribeQuestionImage, editQuestion, deleteQuestion } from '../lib/adminDb'
 import { ui, btn, note } from '../lib/adminUi'
 import GamsatBankBoard from './GamsatBankBoard'
+import GamsatUnitReview from './GamsatUnitReview'
 
 const FONT_B = "'Plus Jakarta Sans', sans-serif"
 const PAGE = 50
@@ -57,7 +58,16 @@ export default function AdminQuestionsScreen({ profile, tab, onReviewChange, the
     )
   }
   if (tab === 'review') return <AdminReviewScreen profile={profile} onChange={onReviewChange} theme={theme} />
-  if (tab === 'gamsat') return <GamsatBankBoard profile={profile} theme={theme} onReviewUnits={() => navigate('/admin/questions?tab=review')} />
+  if (tab === 'gamsat') {
+    const reviewing = params.get('review')
+    if (reviewing) return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div><button type="button" style={btn('secondary')} onClick={() => navigate('/admin/questions?tab=gamsat')}>← Back to the GAMSAT bank</button></div>
+        <GamsatUnitReview subject={reviewing} theme={theme} />
+      </div>
+    )
+    return <GamsatBankBoard profile={profile} theme={theme} onReviewUnits={(subject) => navigate(`/admin/questions?tab=gamsat&review=${encodeURIComponent(subject)}`)} />
+  }
   if (tab === 'preview') return <AdminQuestionPreviewTab key={params.get('id') || ''} initialId={params.get('id')} theme={theme} />
   return <QuestionBank onOpen={(id) => navigate(`/admin/questions?tab=preview&id=${encodeURIComponent(id)}`)} />
 }

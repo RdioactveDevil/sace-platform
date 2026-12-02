@@ -63,3 +63,13 @@ export function missingSkills(draft, subjectName) {
   if (!skillListForSubject(subjectName)) return false
   return !(Array.isArray(draft?.skills) && draft.skills.length > 0)
 }
+
+/**
+ * How to save a draft: an existing one (with an id) is a plain update, so a
+ * GAMSAT reviewer, who may update but not insert drafts, can save edits; a
+ * new one is inserted.
+ */
+export function draftSaveCall(draft) {
+  const { id, ...row } = draftForSave(draft)
+  return id ? { method: 'update', id, row } : { method: 'insert', id: null, row }
+}

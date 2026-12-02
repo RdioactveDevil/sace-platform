@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { draftToQuestionRow, draftForSave, repeatsLiveQuestion, missingSkills } from './draftApproval.js'
+import { draftToQuestionRow, draftForSave, draftSaveCall, repeatsLiveQuestion, missingSkills } from './draftApproval.js'
 import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
@@ -31,9 +31,10 @@ export async function getDraftQuestions({ status, subject } = {}) {
  * Pass id to update an existing draft; omit id to insert a new one.
  */
 export async function upsertDraftQuestion(draft) {
-  const { error } = await supabase
-    .from('draft_questions')
-    .upsert(draftForSave(draft), { onConflict: 'id' })
+  const call = draftSaveCall(draft)
+  const { error } = call.method === 'update'
+    ? await supabase.from('draft_questions').update(call.row).eq('id', call.id)
+    : await supabase.from('draft_questions').insert(call.row)
   if (error) throw error
 }
 
