@@ -12,6 +12,7 @@ import { skillPromptList } from "./gamsat-skills";
 import { describeStimulus, type Stimulus, type Licence } from "./stimulus";
 import { insertPassageSets, type PassageQuestion } from "./passages";
 import { searchCandidates, USER_AGENT, type Candidate, type CandidateSource, type VisualKind } from "./stimulus-sources";
+import type { ExamCheck } from "./exam-likeness";
 
 export type ScreenVerdict = { pass: boolean; reason: string; alt_text: string };
 export type UnitTarget = { subject: string; topic: string; subtopic: string; curriculumId: string; subtopicId: string | null; topicCode?: string };
@@ -98,13 +99,18 @@ export const WRITE_SYSTEM = [
   "Return ONLY a JSON object: {\"questions\": [ … ]}",
 ].join("\n");
 
-/** Write and check the questions for a stored image. Only questions the checker accepts are returned. */
-export async function writeImageUnit(imageUrl: string, verdict: ScreenVerdict, target: UnitTarget, stimulus: Stimulus): Promise<PassageQuestion[]> {
+/** Write the questions for a stored image, unchecked. */
+export async function writeImageQuestions(imageUrl: string, verdict: ScreenVerdict, target: UnitTarget, stimulus: Stimulus): Promise<PassageQuestion[]> {
   const raw = await askUnitModel(WRITE_SYSTEM, [
     { type: "image", source: { type: "url", url: imageUrl } },
     { type: "text", text: `Description of the image: ${verdict.alt_text}\n${stimulus.credit ? `Credit: ${stimulus.credit}\n` : ""}Subtopic to practise: ${target.subtopic}.` },
   ]);
-  const questions = cleanQuestions(extractJsonObject(raw)?.questions, MAX_QUESTIONS, IMAGE_SKILL_SECTION);
+  return cleanQuestions(extractJsonObject(raw)?.questions, MAX_QUESTIONS, IMAGE_SKILL_SECTION);
+}
+
+/** Write and check the questions for a stored image. Only questions the checker accepts are returned. */
+export async function writeImageUnit(imageUrl: string, verdict: ScreenVerdict, target: UnitTarget, stimulus: Stimulus): Promise<PassageQuestion[]> {
+  const questions = await writeImageQuestions(imageUrl, verdict, target, stimulus);
   const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(stimulus), stimulusImageUrl: imageUrl, strict: true, context: { finder: stimulus.source_url } });
   return verify.kept;
 }
@@ -134,41 +140,12 @@ const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "
  * Anything stored is removed again if a later step fails.
  */
 export async function useCandidate(admin: SupabaseClient, c: Candidate, verdict: ScreenVerdict, target: UnitTarget, deps: Deps = {}): Promise<UseResult> {
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const writeUnit = deps.writeUnit ?? writeImageUnit;
   if (await alreadyUsed(admin, c.sourceUrl)) return { ok: false, reason: "already used" };
-
-  let bytes: Uint8Array, type: string;
-  try {
-    const res = await fetchImpl(c.imageUrl, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-    if (!res.ok) return { ok: false, reason: `The image could not be downloaded (${res.status})` };
-    type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (!type.startsWith("image/")) return { ok: false, reason: "The link is not an image" };
-    if (!(type in EXT)) return { ok: false, reason: `Images of type ${type} can't be shown in a browser` };
-    if (Number(res.headers.get("content-length")) > MAX_BYTES) return { ok: false, reason: "The image is larger than 15 MB" };
-    bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength > MAX_BYTES) return { ok: false, reason: "The image is larger than 15 MB" };
-  } catch (err) {
-    return { ok: false, reason: `The image could not be downloaded (${(err as Error).message})` };
-  }
-
-  // A random suffix, so a file left by an attempt that was cut off never blocks the image.
-  const path = `gamsat/${c.source}-${c.sourceId.replace(/[^A-Za-z0-9_-]/g, "_")}-${randomUUID().slice(0, 8)}.${EXT[type] || "jpg"}`;
-  const { error: upErr } = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: false });
-  if (upErr) return { ok: false, reason: `The image could not be stored (${upErr.message})` };
-  const imageUrl = admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
-  const removeImage = () => admin.storage.from(BUCKET).remove([path]).catch(() => undefined);
-
-  const stimulus: Stimulus = {
-    title: "",
-    kind: "image",
-    body: c.date ? `The following image dates from ${c.date}.` : "Look at the following image.",
-    image_url: imageUrl,
-    alt_text: verdict.alt_text,
-    credit: creditFor(c),
-    source_url: c.sourceUrl,
-    licence: c.licence,
-  };
+  const stored = await storeCandidateImage(admin, c, verdict, deps);
+  if ("error" in stored) return { ok: false, reason: stored.error };
+  const { stimulus, removeImage } = stored;
+  const imageUrl = stimulus.image_url as string;
   try {
     const questions = await writeUnit(imageUrl, verdict, target, stimulus);
     if (!questions.length) {
@@ -182,6 +159,44 @@ export async function useCandidate(admin: SupabaseClient, c: Candidate, verdict:
     logger.warn({ err: (err as Error).message, source: c.sourceUrl }, "[visual-stimulus] use failed");
     return { ok: false, reason: (err as Error).message };
   }
+}
+
+/** Copy a screened image into storage and build its stimulus; removeImage undoes the copy. */
+export async function storeCandidateImage(admin: SupabaseClient, c: Candidate, verdict: ScreenVerdict, deps: Deps = {}):
+  Promise<{ stimulus: Stimulus; removeImage: () => Promise<unknown> } | { error: string }> {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  let bytes: Uint8Array, type: string;
+  try {
+    const res = await fetchImpl(c.imageUrl, { headers: { "user-agent": USER_AGENT }, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+    if (!res.ok) return { error: `The image could not be downloaded (${res.status})` };
+    type = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!type.startsWith("image/")) return { error: "The link is not an image" };
+    if (!(type in EXT)) return { error: `Images of type ${type} can't be shown in a browser` };
+    if (Number(res.headers.get("content-length")) > MAX_BYTES) return { error: "The image is larger than 15 MB" };
+    bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > MAX_BYTES) return { error: "The image is larger than 15 MB" };
+  } catch (err) {
+    return { error: `The image could not be downloaded (${(err as Error).message})` };
+  }
+
+  // A random suffix, so a file left by an attempt that was cut off never blocks the image.
+  const path = `gamsat/${c.source}-${c.sourceId.replace(/[^A-Za-z0-9_-]/g, "_")}-${randomUUID().slice(0, 8)}.${EXT[type] || "jpg"}`;
+  const { error: upErr } = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: type, upsert: false });
+  if (upErr) return { error: `The image could not be stored (${upErr.message})` };
+  const imageUrl = admin.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  const removeImage = () => admin.storage.from(BUCKET).remove([path]).catch(() => undefined);
+
+  const stimulus: Stimulus = {
+    title: "",
+    kind: "image",
+    body: c.date ? `The following image dates from ${c.date}.` : "Look at the following image.",
+    image_url: imageUrl,
+    alt_text: verdict.alt_text,
+    credit: creditFor(c),
+    source_url: c.sourceUrl,
+    licence: c.licence,
+  };
+  return { stimulus, removeImage };
 }
 
 /**
@@ -218,4 +233,67 @@ export async function resolveTarget(admin: SupabaseClient, curriculumId: string,
   const cName = (cur as { name?: string } | null)?.name;
   if (!t?.name || t.curriculum_id !== curriculumId || !cName || !s.name) return null;
   return { subject: cName, topic: t.name, subtopic: s.name, curriculumId, subtopicId, topicCode: subtopicId };
+}
+
+// ── Automatic Visual sets (GAMSAT auto-generation) ───────────────────────────
+
+const AUTO_KINDS: VisualKind[] = ["artwork", "cartoon", "photo", "poster"];
+/** Themes in the spirit of GAMSAT Section 1 visual units, rotated through. */
+const AUTO_THEMES = [
+  "work and labour", "childhood", "war and peace", "the city", "nature and the sea", "power and protest",
+  "family", "science and progress", "travel and migration", "health and medicine", "leisure", "old age",
+];
+
+/** The image kind and theme an automatic Visual run uses: the kind turns over each day, the theme each hour. */
+export function autoVisualPick(now: number): { kind: VisualKind; theme: string } {
+  const d = new Date(now);
+  const day = Math.floor((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000);
+  return { kind: AUTO_KINDS[day % AUTO_KINDS.length], theme: AUTO_THEMES[(day * 24 + d.getUTCHours()) % AUTO_THEMES.length] };
+}
+
+type AutoProduced = { unit: { stimulus: Stimulus; questions: PassageQuestion[] }; exam: ExamCheck[] | null };
+type AutoDeps = {
+  now?: number;
+  search?: (kind: VisualKind, theme: string, limit: number) => Promise<Candidate[]>;
+  used?: (sourceUrl: string) => Promise<boolean>;
+  screen?: (c: Candidate) => Promise<ScreenVerdict>;
+  store?: (c: Candidate, verdict: ScreenVerdict) => Promise<{ stimulus: Stimulus; removeImage: () => Promise<unknown> } | { error: string }>;
+  /** Write and check the questions for a stored image (every question kept, with its verdict). */
+  check?: (stimulus: Stimulus, verdict: ScreenVerdict) => Promise<AutoProduced | null>;
+};
+
+/**
+ * Up to `count` Visual sets for an automatic run: the kind and theme pick
+ * themselves, each image is screened and stored, and its questions are written
+ * and checked without dropping any, for the auto-check gates to judge.
+ */
+export async function autoVisualSets(admin: SupabaseClient, target: UnitTarget, count: number, deps: AutoDeps = {}): Promise<AutoProduced[]> {
+  const { kind, theme } = autoVisualPick(deps.now ?? Date.now());
+  const search = deps.search ?? ((k: VisualKind, t: string, n: number) => searchCandidates(k, t, n));
+  const used = deps.used ?? ((u: string) => alreadyUsed(admin, u));
+  const screen = deps.screen ?? screenCandidate;
+  const store = deps.store ?? ((c: Candidate, v: ScreenVerdict) => storeCandidateImage(admin, c, v));
+  const check = deps.check ?? (async (stimulus: Stimulus, verdict: ScreenVerdict) => {
+    const questions = await writeImageQuestions(stimulus.image_url as string, verdict, target, stimulus);
+    if (!questions.length) return null;
+    const { produceUnitChecked } = await import("./gamsat-units");
+    return produceUnitChecked({ style: "visual" as never, topicName: target.topic, subtopicName: target.subtopic }, { write: async () => ({ stimulus, questions }) });
+  });
+  const out: AutoProduced[] = [];
+  for (const c of await search(kind, theme, SEARCH_POOL)) {
+    if (out.length >= count) break;
+    try {
+      if (await used(c.sourceUrl)) continue;
+      const verdict = await screen(c);
+      if (!verdict.pass) continue;
+      const stored = await store(c, verdict);
+      if ("error" in stored) continue;
+      const produced = await check(stored.stimulus, verdict);
+      if (!produced) { await stored.removeImage(); continue; }
+      out.push(produced);
+    } catch (err) {
+      logger.warn({ err: (err as Error).message, source: c.sourceUrl }, "[visual-stimulus] automatic set failed");
+    }
+  }
+  return out;
 }

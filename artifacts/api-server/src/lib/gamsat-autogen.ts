@@ -11,6 +11,7 @@ import { gateUnit, type GateResult } from "./gamsat-gates";
 import { produceUnitChecked, isGamsatStyle, type GamsatStyle, type GamsatUnit } from "./gamsat-units";
 import type { ExamCheck } from "./exam-likeness";
 import { insertPassageSets } from "./passages";
+import { autoVisualSets } from "./visual-stimulus";
 
 type Obj = Record<string, unknown>;
 
@@ -155,8 +156,8 @@ export async function runTopUp(
     if (target.style === "visual") {
       const count = deps.sets ?? VISUAL_PER_RUN;
       out.attempted = count;
-      if (!deps.visual) throw new Error("Visual sets need the visual finder");
-      for (const p of await deps.visual(target, count)) {
+      const visual = deps.visual ?? ((t: RunTarget, n: number) => autoVisualSets(db, t, n) as Promise<Produced[]>);
+      for (const p of await visual(target, count)) {
         try { await handle(p); } catch (err) { logger.warn({ err: (err as Error).message }, "[gamsat-autogen] visual set failed"); }
       }
     } else {
@@ -173,4 +174,98 @@ export async function runTopUp(
     await finishRun(db, runId, { attempted: out.attempted, live: out.live, queued: out.queued }, (err as Error).message.slice(0, 300));
   }
   return out;
+}
+
+// ── Endpoints ────────────────────────────────────────────────────────────────
+
+export const SEED_SETS = 30;
+type Who = { userId: string; isAdmin: boolean; isTutor: boolean; isGamsatReviewer: boolean };
+type Result = { status: number; body: Record<string, unknown> };
+type RunDeps = Parameters<typeof runTopUp>[3];
+
+async function mayGenerate(db: SupabaseClient, c: Who, subject: string): Promise<boolean> {
+  if (c.isAdmin || c.isTutor || c.isGamsatReviewer) return true;
+  const { data } = await db.from("user_subscriptions").select("subject_name, active").eq("user_id", c.userId).eq("subject_name", subject).eq("active", true);
+  return ((data || []) as Obj[]).length > 0;
+}
+
+async function liveRows(db: SupabaseClient, ids: string[]): Promise<Obj[]> {
+  if (!ids.length) return [];
+  const { data } = await db.from("questions").select("*").in("id", ids);
+  return (data || []) as Obj[];
+}
+
+/** POST /api/gamsat/topup — write a couple of sets for a subtopic the student is running low on. */
+export async function topUp(db: SupabaseClient, c: Who, body: unknown, now: number, deps: RunDeps = {}): Promise<Result> {
+  const b = (body || {}) as { subject?: unknown; topicCode?: unknown; reason?: unknown };
+  const subject = String(b.subject || ""), topicCode = String(b.topicCode || "");
+  const target = await resolveTarget(db, subject, topicCode);
+  if (!target) return { status: 400, body: { error: "Not a GAMSAT topic" } };
+  if (!(await mayGenerate(db, c, subject))) return { status: 403, body: { error: "You don't have access to this subject" } };
+  const kind: RunKind = b.reason === "comeback" ? "comeback" : "topup";
+  const claim = await claimRun(db, target, c.userId, kind, now);
+  if (!claim.ok) return { status: 200, body: { status: claim.status } };
+  try {
+    const r = await runTopUp(db, target, claim.runId, deps);
+    return { status: 200, body: { status: "done", questions: await liveRows(db, r.liveQuestionIds), live: r.live, queued: r.queued } };
+  } catch (err) {
+    logger.error({ err: (err as Error).message }, "[gamsat-autogen] top-up failed");
+    return { status: 200, body: { status: "failed" } };
+  }
+}
+
+/** GET /api/gamsat/topup/status — whether a run is going for the subtopic's topic, and what went live since `since`. */
+export async function topUpStatus(db: SupabaseClient, c: Who, subject: string, topicCode: string, since: number, now: number): Promise<Result> {
+  const target = await resolveTarget(db, subject, topicCode);
+  if (!target) return { status: 400, body: { error: "Not a GAMSAT topic" } };
+  if (!(await mayGenerate(db, c, subject))) return { status: 403, body: { error: "You don't have access to this subject" } };
+  const { data: open } = await db.from("gamsat_generation_runs").select("started_at").eq("topic_id", target.topicId).is("finished_at", null);
+  const running = ((open || []) as Obj[]).some((r) => now - Date.parse(String(r.started_at)) <= RUN_STALE_MS);
+  let q = db.from("questions").select("*").eq("curriculum_id", target.curriculumId).gte("created_at", new Date(since).toISOString());
+  if (target.subtopicId) q = q.eq("subtopic_id", target.subtopicId);
+  const { data } = await q;
+  return { status: 200, body: { running, questions: (data || []) as Obj[] } };
+}
+
+/** Live sets per topic of a subject: distinct passages among its live questions. */
+async function liveSetsByTopic(db: SupabaseClient, curriculumId: string): Promise<Map<string, number>> {
+  const { data } = await db.from("questions").select("topic, passage_id").eq("curriculum_id", curriculumId);
+  const sets = new Map<string, Set<string>>();
+  for (const r of (data || []) as Obj[]) {
+    if (!r.passage_id) continue;
+    const t = String(r.topic || "");
+    if (!sets.has(t)) sets.set(t, new Set());
+    sets.get(t)!.add(String(r.passage_id));
+  }
+  return new Map([...sets].map(([t, s]) => [t, s.size]));
+}
+
+/** POST /api/admin/gamsat/seed — one seed run for the first topic under 30 live sets (admins only). */
+export async function seedStep(db: SupabaseClient, c: Who, body: unknown, now: number, deps: RunDeps = {}): Promise<Result> {
+  if (!c.isAdmin) return { status: 403, body: { error: "Only admins seed the GAMSAT banks" } };
+  const curriculumId = String((body as { curriculumId?: unknown } | null)?.curriculumId || "");
+  const { data: curr } = await db.from("curricula").select("*").eq("id", curriculumId).maybeSingle();
+  if (!curr || (curr as Obj).level_label !== "GAMSAT") return { status: 400, body: { error: "Not a GAMSAT subject" } };
+  const subject = String((curr as Obj).name);
+  const { data: topics } = await db.from("curriculum_topics").select("*").eq("curriculum_id", curriculumId).order("order_index");
+  const counts = await liveSetsByTopic(db, curriculumId);
+  const list = (topics || []) as Obj[];
+  const ti = list.findIndex((t) => (counts.get(String(t.name)) || 0) < SEED_SETS);
+  if (ti < 0) return { status: 200, body: { done: true, target: SEED_SETS } };
+  const topic = list[ti];
+  // The subtopic with the fewest live sets.
+  const { data: subs } = await db.from("curriculum_subtopics").select("*").eq("topic_id", topic.id as string).order("order_index");
+  const subList = (subs || []) as Obj[];
+  const { data: subQs } = await db.from("questions").select("subtopic_id, passage_id").eq("curriculum_id", curriculumId);
+  const perSub = new Map<string, Set<string>>();
+  for (const r of (subQs || []) as Obj[]) if (r.passage_id && r.subtopic_id) { const k = String(r.subtopic_id); if (!perSub.has(k)) perSub.set(k, new Set()); perSub.get(k)!.add(String(r.passage_id)); }
+  let si = 0;
+  subList.forEach((s, i) => { if ((perSub.get(String(s.id))?.size || 0) < (perSub.get(String(subList[si].id))?.size || 0)) si = i; });
+  const target = await resolveTarget(db, subject, `T${ti + 1}.${si + 1}`);
+  if (!target) return { status: 400, body: { error: `${topic.name} isn't set up for generation` } };
+  const claim = await claimRun(db, target, c.userId, "seed", now);
+  if (!claim.ok) return { status: 200, body: { topic: topic.name, liveSets: counts.get(String(topic.name)) || 0, target: SEED_SETS, done: false, busy: true } };
+  await runTopUp(db, target, claim.runId, deps);
+  const after = await liveSetsByTopic(db, curriculumId);
+  return { status: 200, body: { topic: topic.name, liveSets: after.get(String(topic.name)) || 0, target: SEED_SETS, done: false } };
 }
