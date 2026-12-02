@@ -7,6 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
+import { listMocks, createMock } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -65,7 +66,8 @@ router.post("/admin/gamsat/units/:passageId/publish", async (req, res) => {
   try {
     const db = getServiceClient();
     if (!(await gamsatGate(caller, db, { passageId: req.params.passageId }))) { res.status(403).json(FORBIDDEN); return; }
-    const r = await publishUnit(db, req.params.passageId, caller.userId);
+    const destination = typeof req.body?.destination === "string" && req.body.destination ? req.body.destination : "bank";
+    const r = await publishUnit(db, req.params.passageId, caller.userId, destination);
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] publish failed");
@@ -84,6 +86,30 @@ router.post("/admin/gamsat/drafts/:id/decision", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] decision failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks — every mock paper with its fill.
+router.get("/admin/mocks", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ mocks: await listMocks(getServiceClient()) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] list mocks failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks { name } — admins only.
+router.post("/admin/mocks", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await createMock(getServiceClient(), caller, req.body);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] create mock failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

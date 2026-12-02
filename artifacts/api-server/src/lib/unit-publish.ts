@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isGamsatStyle, styleSpec } from "./gamsat-units";
 import type { StimulusPart } from "./stimulus";
+import { copyToMock } from "./mock-papers";
 
 type Obj = Record<string, unknown>;
 type Result = { status: number; body: Record<string, unknown> };
@@ -107,7 +108,7 @@ async function release(db: SupabaseClient, ids: string[]): Promise<void> {
  * (status 'publishing'), so two reviewers publishing at once can't both put
  * the same questions live: the second finds nothing to claim.
  */
-export async function publishUnit(db: SupabaseClient, passageId: string, reviewerId: string): Promise<Result> {
+export async function publishUnit(db: SupabaseClient, passageId: string, reviewerId: string, destination: string = "bank"): Promise<Result> {
   const { data: claimedRows, error: claimErr } = await db.from("draft_questions").update({ status: "publishing" }).eq("passage_id", passageId).eq("status", "pending").select("*");
   if (claimErr) return { status: 500, body: { error: claimErr.message } };
   const drafts = (claimedRows || []) as Obj[];
@@ -126,21 +127,34 @@ export async function publishUnit(db: SupabaseClient, passageId: string, reviewe
     const why = notReady(d, `Question ${pos(byId.get(String(d.id))!)}`);
     if (why) return refuse(why);
   }
+  const toMock = destination !== "bank";
   try {
-    await insertLive(db, approved);
+    if (toMock) {
+      const label = (d: Obj) => `Question ${pos(byId.get(String(d.id))!)}`;
+      const copied = await copyToMock(db, destination, passage ? { ...(passage as Obj), parts: plan.parts } : null, approved, label);
+      if (!copied.ok) return refuse(copied.reason);
+    } else {
+      await insertLive(db, approved);
+    }
   } catch (err) {
     await release(db, ids);
     throw err;
   }
   const now = new Date().toISOString();
+  const where = toMock ? { published_to: destination } : {};
   for (const d of approved) {
-    await db.from("draft_questions").update({ status: "approved", set_position: d.set_position, reviewed_at: now, reviewed_by: reviewerId }).eq("id", d.id as string);
+    await db.from("draft_questions").update({ status: "approved", set_position: d.set_position, reviewed_at: now, reviewed_by: reviewerId, ...where }).eq("id", d.id as string);
   }
   for (const id of plan.reject) {
     await db.from("draft_questions").update({ status: "rejected", reviewed_at: now, reviewed_by: reviewerId }).eq("id", id);
   }
-  if (JSON.stringify(plan.parts) !== JSON.stringify(parts)) await db.from("passages").update({ parts: plan.parts }).eq("id", passageId);
-  return { status: 200, body: { published: approved.length } };
+  if (toMock) {
+    // The stimulus now belongs to the mock: remove the practice copy.
+    await db.from("passages").delete().eq("id", passageId);
+  } else if (JSON.stringify(plan.parts) !== JSON.stringify(parts)) {
+    await db.from("passages").update({ parts: plan.parts }).eq("id", passageId);
+  }
+  return { status: 200, body: { published: approved.length, ...(toMock ? { destination } : {}) } };
 }
 
 /**
@@ -150,6 +164,8 @@ export async function publishUnit(db: SupabaseClient, passageId: string, reviewe
  */
 export async function decideDraft(db: SupabaseClient, id: string, body: unknown, reviewerId: string): Promise<Result> {
   const decision = (body as { decision?: unknown } | null)?.decision;
+  const dest = (body as { destination?: unknown } | null)?.destination;
+  const destination = typeof dest === "string" && dest ? dest : "bank";
   if (decision !== "approve" && decision !== "reject" && decision !== null) return { status: 400, body: { error: "decision must be approve, reject or null" } };
   const { data } = await db.from("draft_questions").select("*").eq("id", id).maybeSingle();
   const d = data as Obj | null;
@@ -172,11 +188,16 @@ export async function decideDraft(db: SupabaseClient, id: string, body: unknown,
   const { data: claimed } = await db.from("draft_questions").update({ status: "publishing" }).eq("id", id).eq("status", "pending").select("id");
   if (!claimed || !(claimed as Obj[]).length) return { status: 409, body: { error: "This question has already been reviewed" } };
   try {
-    await insertLive(db, [d]);
+    if (destination !== "bank") {
+      const copied = await copyToMock(db, destination, null, [d], () => "This question");
+      if (!copied.ok) { await release(db, [id]); return { status: 409, body: { error: copied.reason } }; }
+    } else {
+      await insertLive(db, [d]);
+    }
   } catch (err) {
     await release(db, [id]);
     throw err;
   }
-  await db.from("draft_questions").update({ status: "approved", reviewed_at: now, reviewed_by: reviewerId }).eq("id", id);
-  return { status: 200, body: { decision, published: 1 } };
+  await db.from("draft_questions").update({ status: "approved", reviewed_at: now, reviewed_by: reviewerId, ...(destination !== "bank" ? { published_to: destination } : {}) }).eq("id", id);
+  return { status: 200, body: { decision, published: 1, ...(destination !== "bank" ? { destination } : {}) } };
 }

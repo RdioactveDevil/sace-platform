@@ -116,10 +116,15 @@ type Deps = {
   screen?: (c: Candidate) => Promise<ScreenVerdict>;
 };
 
-async function alreadyUsed(admin: SupabaseClient, sourceUrl: string): Promise<boolean> {
+/** Whether an image already backs a stimulus, in practice or in a mock paper. */
+export async function imageAlreadyUsed(admin: SupabaseClient, sourceUrl: string): Promise<boolean> {
   const { data } = await admin.from("passages").select("id").eq("source_url", sourceUrl).limit(1);
-  return Array.isArray(data) && data.length > 0;
+  if (Array.isArray(data) && data.length > 0) return true;
+  // Before the mock migration there is no mock_passages table: that's "not used".
+  const { data: mock } = await admin.from("mock_passages").select("id").eq("source_url", sourceUrl).limit(1);
+  return Array.isArray(mock) && mock.length > 0;
 }
+const alreadyUsed = imageAlreadyUsed;
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp" };
 

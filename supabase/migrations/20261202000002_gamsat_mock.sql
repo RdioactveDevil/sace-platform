@@ -14,6 +14,9 @@ create table if not exists public.mock_papers (
   theme_b_id uuid,
   blueprint jsonb not null,
   item_order jsonb,
+  -- Bumped on every change to the paper's content, so two reviewers adding to
+  -- the same topic at once can't both overfill it (the second one retries).
+  fill_version int not null default 0,
   published_at timestamptz,
   created_at timestamptz not null default now()
 );
