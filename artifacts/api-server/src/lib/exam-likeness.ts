@@ -10,6 +10,7 @@ import { askUnitModel, type GamsatUnit } from "./gamsat-units";
 import type { GamsatStyle } from "./gamsat-units";
 import { describeStimulus } from "./stimulus";
 import { extractJsonObject } from "./json-latex";
+import { calibrationFor } from "./gamsat-calibration";
 
 export const EXAM_FLAGS = [
   "recall_not_reasoning",
@@ -20,6 +21,7 @@ export const EXAM_FLAGS = [
   "off_format",
   "stimulus_not_needed",
   "ambiguous_best_answer",
+  "below_reference_level",
 ] as const;
 
 export type ExamCheck = { score: number; flags: string[]; note: string };
@@ -40,6 +42,9 @@ export function examSystemPrompt(style: GamsatStyle): string {
     "You judge practice questions for the GAMSAT (Graduate Medical School Admissions Test).",
     `This unit's format: ${STYLE_NOTES[style] ?? "a GAMSAT unit."}`,
     "Real GAMSAT items are multiple choice with four options. They reward reasoning from the stimulus rather than memorised facts, every wrong option is plausible to a careless reader, stems are brief, and there is one clearly best answer.",
+    "TARGET LEVEL (the level of ACER's official practice papers):",
+    calibrationFor(style),
+    "A score of 4 or 5 requires an item at that level.",
     "For each question give:",
     "  score: 1–5, how much it looks like a real GAMSAT item (5 = indistinguishable, 1 = nothing like it).",
     "  flags: any that apply, from exactly this list:",
@@ -51,6 +56,7 @@ export function examSystemPrompt(style: GamsatStyle): string {
     "    off_format: doesn't look like this GAMSAT question type.",
     "    stimulus_not_needed: the stimulus plays no part in answering.",
     "    ambiguous_best_answer: two options are defensible.",
+    "    below_reference_level: clearly easier or shallower than the target level (one-step recall, a stimulus that isn't needed, no data reading in a science unit, or distractors no careful candidate would choose).",
     "  note: one sentence a reviewer can act on (empty if nothing to say).",
     'Return ONLY JSON: {"questions":[{"score":4,"flags":[],"note":""}, ...]} with one entry per question, in order.',
   ].join("\n");

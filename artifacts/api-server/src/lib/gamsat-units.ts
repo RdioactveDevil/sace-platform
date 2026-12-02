@@ -11,6 +11,7 @@ import { extractJsonObject } from "./json-latex";
 import { logger } from "./logger";
 import { filterVerifiedQuestions } from "./verify-question";
 import { checkExamLikeness, type ExamCheck } from "./exam-likeness";
+import { calibrationFor } from "./gamsat-calibration";
 import { chemPromptLines, attachChemFigures } from "./chem-figures";
 import { sanitizeStimulus, describeStimulus, type Stimulus, type StimulusKind } from "./stimulus";
 import type { PassageQuestion } from "./passages";
@@ -106,6 +107,8 @@ export function unitSystemPrompt(
     "Each question: question (string), options (array of exactly 4 strings unless this format says otherwise), answer_index (0-based integer), solution (1–3 sentences pointing to the evidence or working), difficulty (integer 1–5), skills (array of the 1–3 ids, from this list only, for the kinds of thinking the question tests most: " + skillPromptList(skillSection(style)) + ")" + (chem ? ", and structures (array, [] when none)." : "."),
     "Exactly one defensible answer per question; plausible distractors; questions in the order a student should meet them.",
     o.difficultyInstruction || "Vary difficulty from 2 to 5.",
+    "TARGET LEVEL (match this, including for questions marked easy, which are easy only relative to this level):",
+    calibrationFor(style),
     "Return ONLY one JSON object, with nothing before or after it:",
     '{ "stimulus": { "title": "…", "kind": "…", "body": "…", "parts"?: [{ "label": "I", "kind": "…", "title"?: "…", "body": "…", "from_position"?: 3 }], "table_data"?: {…}, "graph"?: {…}, "diagram"?: {…} }, "questions": [ … ] }',
     ...(o.examContext ? ["Notes from the curriculum admin about the real assessment (follow them):", o.examContext] : []),

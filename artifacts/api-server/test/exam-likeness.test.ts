@@ -37,7 +37,7 @@ test("bad exam-check output is cleaned or null", async () => {
   assert.deepEqual(await checkExamLikeness(unit(), "gamsat_text", { ask: async () => "not json" }), [null, null]);
   assert.deepEqual(await checkExamLikeness(unit(), "gamsat_text", { ask: async () => { throw new Error("down"); } }), [null, null]);
   assert.deepEqual(await checkExamLikeness(unit(), "gamsat_text", { ask: async () => JSON.stringify({ questions: [{ score: 3, flags: [] }] }) }), [null, null], "wrong count");
-  assert.equal(EXAM_FLAGS.length, 8);
+  assert.equal(EXAM_FLAGS.length, 9);
 });
 
 test("a failed exam check still saves the unit with exam null", async () => {
