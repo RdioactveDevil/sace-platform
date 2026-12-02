@@ -39,7 +39,8 @@ export default function MocksScreen({ theme = 'dark' }) {
 
   if (paperId && sitting) {
     return <MockSitting paperId={paperId} sitting={sitting} retake={new URLSearchParams(window.location.search).get('retake') === '1'} theme={theme}
-      onDone={(attemptId) => navigate(attemptId ? `/mocks/attempts/${attemptId}` : '/mocks')} onExit={() => navigate('/mocks')} />
+      onDone={(attemptId) => navigate(attemptId ? `/mocks/attempts/${attemptId}` : '/mocks', { replace: true })} onExit={() => navigate('/mocks')}
+      onRetakeStarted={() => navigate(`/mocks/${paperId}/${sitting}`, { replace: true })} />
   }
 
   const open = async (mock, which, s, retake = false) => {

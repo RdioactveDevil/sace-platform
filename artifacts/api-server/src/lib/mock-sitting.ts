@@ -154,7 +154,8 @@ export async function startMockSitting(db: SupabaseClient, c: Who, paperId: stri
   if (!attempt) {
     const retake = !!(body as { retake?: unknown } | null)?.retake;
     const hasFirst = attempts.some((a) => a.first_attempt);
-    if (attempts.length && !retake) return { status: 409, body: { error: "You've finished this sitting. Start a retake to sit it again.", finished: true } };
+    // Without a retake, a finished sitting hands back its latest attempt so the screen can show its results.
+    if (attempts.length && !retake) return { status: 200, body: { attempt: view(attempts[attempts.length - 1]), finished: true, serverNow: now } };
     const { data: created, error } = await db.from("mock_attempts")
       .insert({ user_id: c.userId, paper_id: paperId, sitting, first_attempt: !hasFirst, state: startState(sitting, now), answers: {}, essays: {} })
       .select("*").single();

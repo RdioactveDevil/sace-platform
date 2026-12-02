@@ -23,19 +23,27 @@ export function fillRows(fill, blueprint) {
   return rows
 }
 
-/** Where a unit of `size` questions in this topic can be published: draft mocks with room (furthest below blueprint first), then the bank. */
+const total = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0)
+
+/**
+ * Where a unit of `size` questions in this topic can be published. Mocks are
+ * offered only while the topic stays within blueprint + 2 and the section
+ * within its exact total. A mock still below blueprint for the topic comes
+ * first (the one furthest below is suggested and is the default); otherwise
+ * the bank is the default and mocks with room follow it.
+ */
 export function destinationOptions(papers, section, topic, size) {
   const bank = { value: 'bank', label: 'Live bank' }
   if (!section) return [bank]
   const room = (papers || [])
     .filter(p => p.status === 'draft' && p.blueprint?.[section]?.[topic] != null)
     .map(p => ({ p, has: p.fill?.[section]?.[topic] || 0, needs: p.blueprint[section][topic] }))
-    .filter(x => x.has + size <= x.needs + SLACK)
+    .filter(x => x.has + size <= x.needs + SLACK && total(x.p.fill?.[section]) + size <= total(x.p.blueprint[section]))
     .sort((a, b) => (b.needs - b.has) - (a.needs - a.has))
-  return [
-    ...room.map((x, i) => ({ value: x.p.id, label: `${x.p.name} (${i === 0 ? 'suggested · ' : ''}${topic} ${x.has}/${x.needs})` })),
-    bank,
-  ]
+  const below = room.filter(x => x.has < x.needs)
+  const rest = room.filter(x => x.has >= x.needs)
+  const option = (x, suggested) => ({ value: x.p.id, label: `${x.p.name} (${suggested ? 'suggested · ' : ''}${topic} ${x.has}/${x.needs})` })
+  return [...below.map((x, i) => option(x, i === 0)), bank, ...rest.map(x => option(x, false))]
 }
 
 /** Draft mocks still missing a theme for this task. */

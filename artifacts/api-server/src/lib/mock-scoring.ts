@@ -88,7 +88,9 @@ const submitted = (state: SittingState, sec: string) => !!(state.sections as Obj
 /** Section scores for a reasoning attempt: only for submitted sections, scaled once the cohort is big enough. */
 async function reasoningScores(db: SupabaseClient, attempt: Obj, questions: Obj[]): Promise<Obj> {
   const state = attempt.state as SittingState;
-  const mine = scoreReasoning(questions, (attempt.answers as Obj) || {});
+  // Only submitted sections count, so nothing here moves with an open section's answers.
+  const done = questions.filter((q) => submitted(state, q.section === "s3" ? "s3" : "s1"));
+  const mine = scoreReasoning(done, (attempt.answers as Obj) || {});
   const cohort = await cohortAttempts(db, String(attempt.paper_id), "reasoning");
   const out: Obj = { skills: mine.skills };
   for (const sec of ["s1", "s3"] as const) {

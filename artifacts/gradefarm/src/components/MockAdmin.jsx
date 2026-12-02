@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { adminApiGet, adminApiPost } from '../lib/adminApi'
+import { adminApiGet, adminApiPost, adminApiDelete } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
 import { fillRows } from '../lib/mockAdmin'
 import { BANDS, BAND_LABEL, bandShares, DIFFICULTY_TARGET } from '../lib/gamsatBank'
@@ -12,6 +12,35 @@ import { ui, btn, note, FONT_B } from '../lib/adminUi'
 
 const pct = (x) => `${Math.round(x * 100)}%`
 const STATE_COLOR = { short: 'var(--t-danger)', ok: 'var(--t-success)', over: 'var(--t-goldText)' }
+
+// A draft paper's units, each removable by an admin (the unit is deleted, not returned to the bank).
+function DraftUnits({ paper, isAdmin, onChanged }) {
+  const [units, setUnits] = useState(null)
+  const [open, setOpen] = useState(false)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => adminApiGet(`/api/admin/mocks/${paper.id}/units`).then(r => setUnits(r.units || [])).catch(e => setMsg(e.message)), [paper.id])
+  useEffect(() => { if (open) load() }, [open, load])
+  const remove = async (u) => {
+    if (!(await confirmDialog(`Take "${u.title}" (${u.count} question${u.count === 1 ? '' : 's'}) out of ${paper.name}? It is deleted: it doesn't go back to the bank.`, { title: 'Remove unit?', confirm: 'Remove', danger: true }))) return
+    try { await adminApiDelete(`/api/admin/mocks/${paper.id}/units/${encodeURIComponent(u.key)}`); setMsg(''); load(); onChanged() } catch (e) { setMsg(e.message) }
+  }
+  return (
+    <div style={{ marginTop: 10 }}>
+      <button type="button" style={btn('secondary')} aria-expanded={open} onClick={() => setOpen(o => !o)}>{open ? 'Hide units' : 'Show units'}</button>
+      {msg && <div role="alert" style={{ ...note('danger'), marginTop: 8 }}>{msg}</div>}
+      {open && units && (units.length ? (
+        <div style={{ marginTop: 8 }}>
+          {units.map(u => (
+            <div key={u.key} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, padding: '4px 0', borderBottom: '1px solid var(--t-border)' }}>
+              <span style={{ flex: 1, color: 'var(--t-text)' }}>{u.section === 's1' ? 'Section 1' : 'Section 3'} · {u.topic} · {u.title} · {u.count} question{u.count === 1 ? '' : 's'}</span>
+              {isAdmin && <button type="button" style={btn('secondary')} onClick={() => remove(u)}>Remove</button>}
+            </div>
+          ))}
+        </div>
+      ) : <div style={{ ...ui.hint, marginTop: 8 }}>No units yet.</div>)}
+    </div>
+  )
+}
 
 function PaperCard({ paper, isAdmin, onChanged }) {
   const [reasons, setReasons] = useState(null)
@@ -57,6 +86,7 @@ function PaperCard({ paper, isAdmin, onChanged }) {
           </div>
         ))}
       </div>
+      {paper.status === 'draft' && <DraftUnits paper={paper} isAdmin={isAdmin} onChanged={onChanged} />}
       {msg && <div role="status" style={{ ...note(reasons ? 'danger' : 'info'), marginTop: 10 }}>{msg}{reasons && <ul style={{ margin: '6px 0 0 18px' }}>{reasons.map(x => <li key={x}>{x}</li>)}</ul>}</div>}
       {paper.status === 'live' && stats && (
         <div style={{ marginTop: 10 }}>

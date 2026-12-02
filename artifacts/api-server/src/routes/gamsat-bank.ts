@@ -7,7 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
-import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion } from "../lib/mock-papers";
+import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion, mockUnits, removeMockUnit } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -123,6 +123,30 @@ router.post("/admin/mocks/:id/publish", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] publish mock failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks/:id/units — the units in a paper (for taking one back out of a draft).
+router.get("/admin/mocks/:id/units", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ units: await mockUnits(getServiceClient(), String(req.params.id)) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] mock units failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// DELETE /api/admin/mocks/:id/units/:key — admins only; draft papers only.
+router.delete("/admin/mocks/:id/units/:key", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await removeMockUnit(getServiceClient(), caller, String(req.params.id), String(req.params.key));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] remove mock unit failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

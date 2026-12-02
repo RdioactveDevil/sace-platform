@@ -44,6 +44,11 @@ export async function adminApiPut(path, body) {
   return adminApi('PUT', path, body)
 }
 
+/** DELETE a same-origin /api/* route. */
+export async function adminApiDelete(path) {
+  return adminApi('DELETE', path)
+}
+
 /** PATCH a same-origin /api/* route with a JSON body. */
 export async function adminApiPatch(path, body) {
   return adminApi('PATCH', path, body)

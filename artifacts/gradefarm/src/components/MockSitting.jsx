@@ -31,7 +31,7 @@ function Countdown({ deadline, offset, onZero }) {
   return <span role="timer" aria-label="Time left" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 15, padding: '4px 10px', border: '1px solid var(--t-border)', borderRadius: 6, color: left < 5 * 60_000 ? 'var(--t-danger)' : 'var(--t-text)' }}>{formatHMS(left)}</span>
 }
 
-export default function MockSitting({ paperId, sitting, retake = false, theme = 'dark', onDone, onExit }) {
+export default function MockSitting({ paperId, sitting, retake = false, theme = 'dark', onDone, onExit, onRetakeStarted }) {
   const [run, setRun] = useState(null)        // { attempt, content, offset }
   const [error, setError] = useState('')
   const [index, setIndex] = useState(0)
@@ -56,7 +56,8 @@ export default function MockSitting({ paperId, sitting, retake = false, theme = 
       setError('')
     } catch (e) { setError(e.message) }
   }, [apply, paperId, sitting])
-  useEffect(() => { if (!started.current) { started.current = true; refresh(retake ? { retake: true } : {}) } }, [refresh, retake])
+  // A retake is asked for once; after it starts, a reload resumes it rather than starting another.
+  useEffect(() => { if (!started.current) { started.current = true; refresh(retake ? { retake: true } : {}).then(() => { if (retake) onRetakeStarted?.() }) } }, [refresh, retake, onRetakeStarted])
 
   const state = run?.attempt?.state
   const section = state?.section
@@ -109,6 +110,7 @@ export default function MockSitting({ paperId, sitting, retake = false, theme = 
   if (section === 'writing') {
     return (
       <div style={{ fontFamily: FONT_B }}>{header}
+        {error && <div role="alert" style={{ ...note('danger'), margin: '12px 18px 0' }}>{error}</div>}
         <MockWriting attempt={run.attempt} tasks={run.content.tasks || []} onSave={saveEssays}
           onSubmit={async () => {
             if (!(await confirmDialog("Submit both writing tasks? You can't change them afterwards.", { title: 'Submit writing?', confirm: 'Submit' }))) return

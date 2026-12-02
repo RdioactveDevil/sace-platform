@@ -40,20 +40,23 @@ export async function mockFill(db: SupabaseClient, paperId: string): Promise<Moc
   return fill;
 }
 
-/** Whether a topic can take `adding` more questions without going past blueprint + slack. */
+const sum = (o: Record<string, number> | undefined) => Object.values(o || {}).reduce((a, b) => a + b, 0);
+
+/** Whether a topic can take `adding` more questions without going past blueprint + slack, or the section past its exact total. */
 export function roomFor(fill: Pick<MockFill, "s1" | "s3">, blueprint: Blueprint, section: Section, topic: string, adding: number): boolean {
   const want = blueprint[section]?.[topic];
   if (want == null) return false;
+  if (sum(fill[section]) + adding > sum(blueprint[section])) return false;
   return (fill[section][topic] || 0) + adding <= want + BLUEPRINT_SLACK;
 }
 
-/** The draft mock furthest below its blueprint for this topic (null when none has room). */
+/** The draft mock furthest below its blueprint for this topic (null when none is below blueprint with room). */
 export function suggestMock(papers: Array<{ id: string; status: string; fill: Pick<MockFill, "s1" | "s3">; blueprint: Blueprint }>, section: Section, topic: string): string | null {
   let best: string | null = null, gap = -Infinity;
   for (const p of papers) {
     if (p.status !== "draft") continue;
     const g = (p.blueprint[section]?.[topic] ?? 0) - (p.fill[section][topic] || 0);
-    if (g > gap && roomFor(p.fill, p.blueprint, section, topic, 1)) { gap = g; best = p.id; }
+    if (g > 0 && g > gap && roomFor(p.fill, p.blueprint, section, topic, 1)) { gap = g; best = p.id; }
   }
   return best;
 }
@@ -271,4 +274,42 @@ export async function voidMockQuestion(db: SupabaseClient, caller: { isAdmin: bo
   const { data: attempts } = await db.from("mock_attempts").select("id").eq("paper_id", (q as Obj).paper_id as string).eq("sitting", "reasoning");
   for (const a of (attempts || []) as Obj[]) await rescoreAttempt(db, String(a.id));
   return { status: 200, body: { voided: questionId, rescored: (attempts || []).length } };
+}
+
+export type DraftUnit = { key: string; section: Section; topic: string; title: string; count: number };
+
+/** The units in a paper (a stimulus with its questions, or a single question), for taking one back out. */
+export async function mockUnits(db: SupabaseClient, paperId: string): Promise<DraftUnit[]> {
+  const { data: qs } = await db.from("mock_questions").select("id, section, topic, mock_passage_id, question").eq("paper_id", paperId);
+  const { data: ps } = await db.from("mock_passages").select("id, title").eq("paper_id", paperId);
+  const titles = new Map(((ps || []) as Obj[]).map((p) => [String(p.id), String(p.title || "Untitled stimulus")]));
+  const units = new Map<string, DraftUnit>();
+  for (const q of (qs || []) as Obj[]) {
+    const key = String(q.mock_passage_id || q.id);
+    if (!units.has(key)) {
+      const title = q.mock_passage_id ? titles.get(key) || "Untitled stimulus" : String(q.question || "").slice(0, 80);
+      units.set(key, { key, section: q.section === "s3" ? "s3" : "s1", topic: String(q.topic || ""), title, count: 0 });
+    }
+    units.get(key)!.count++;
+  }
+  return [...units.values()].sort((a, b) => a.section.localeCompare(b.section) || a.topic.localeCompare(b.topic) || a.title.localeCompare(b.title));
+}
+
+/** Take a unit (by stimulus id, or a lone question's id) out of a draft paper; it is deleted, not returned to the bank (admins only). */
+export async function removeMockUnit(db: SupabaseClient, caller: { isAdmin: boolean }, paperId: string, key: string): Promise<Result> {
+  if (!caller.isAdmin) return { status: 403, body: { error: "Only admins take units out of a mock" } };
+  const { data: p } = await db.from("mock_papers").select("*").eq("id", paperId).maybeSingle();
+  const paper = p as Obj | null;
+  if (!paper) return { status: 404, body: { error: "Mock paper not found" } };
+  if (paper.status !== "draft") return { status: 409, body: { error: "This mock is published, so its questions are fixed" } };
+  const { data: qs } = await db.from("mock_questions").select("id, mock_passage_id").eq("paper_id", paperId);
+  const ids = ((qs || []) as Obj[]).filter((q) => String(q.mock_passage_id || q.id) === key).map((q) => String(q.id));
+  if (!ids.length) return { status: 404, body: { error: "That unit isn't in this mock" } };
+  // Move the version on first, so a publish running now fails its check rather than fixing a stale order.
+  const version = Number(paper.fill_version) || 0;
+  const { data: bumped } = await db.from("mock_papers").update({ fill_version: version + 1 }).eq("id", paperId).eq("fill_version", version).eq("status", "draft").select("id");
+  if (!bumped || !(bumped as Obj[]).length) return { status: 409, body: { error: "The mock changed meanwhile. Try again." } };
+  for (const id of ids) await db.from("mock_questions").delete().eq("id", id);
+  await db.from("mock_passages").delete().eq("id", key).eq("paper_id", paperId);
+  return { status: 200, body: { removed: ids.length } };
 }

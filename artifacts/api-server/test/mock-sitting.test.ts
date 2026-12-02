@@ -124,8 +124,11 @@ test("answers outside the current section are ignored, and finishing marks the a
   assert.deepEqual((s3.body.content as { questions: Obj[] }).questions.map((q) => q.id), ["q3"]);
   await submitCurrent(db, stu, id, T0 + 5 * MIN);
   assert.ok(w.tables.mock_attempts[0].finished_at);
-  // A finished sitting needs an explicit retake, which is not a first attempt.
-  assert.equal((await startMockSitting(db, stu, "mA", "reasoning", {}, T0 + 6 * MIN)).status, 409);
+  // A finished sitting hands back the finished attempt; sitting again needs an explicit retake, which is not a first attempt.
+  const again = await startMockSitting(db, stu, "mA", "reasoning", {}, T0 + 6 * MIN);
+  assert.equal(again.status, 200);
+  assert.equal((again.body.attempt as Obj).id, id);
+  assert.equal(w.tables.mock_attempts.length, 1);
   const retake = await startMockSitting(db, stu, "mA", "reasoning", { retake: true }, T0 + 6 * MIN);
   assert.equal(retake.status, 200);
   assert.equal(w.tables.mock_attempts[1].first_attempt, false);

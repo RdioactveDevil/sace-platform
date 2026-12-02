@@ -33,3 +33,17 @@ test('theme slots are the draft mocks missing that task', () => {
   assert.deepEqual(themeSlots(papers, 'B'), [{ paperId: 'mA', label: 'Approve for Mock A' }])
   assert.deepEqual(themeSlots(papers, 'A'), [])
 })
+
+test('the bank is the default once a topic is at blueprint, and a full section offers no mock', () => {
+  const at = [
+    { id: 'mA', name: 'Mock A', status: 'draft', blueprint, fill: { s1: { Poetry: 7 }, s3: {} } },
+  ]
+  assert.deepEqual(destinationOptions(at, 's1', 'Poetry', 1), [
+    { value: 'bank', label: 'Live bank' },
+    { value: 'mA', label: 'Mock A (Poetry 7/7)' },
+  ])
+  // Section 1 here totals 26; at 25 there is room for one question, not two.
+  const nearlyFull = [{ id: 'mA', name: 'Mock A', status: 'draft', blueprint, fill: { s1: { Prose: 19, Poetry: 6 }, s3: {} } }]
+  assert.equal(destinationOptions(nearlyFull, 's1', 'Poetry', 1)[0].value, 'mA')
+  assert.deepEqual(destinationOptions(nearlyFull, 's1', 'Poetry', 2), [{ value: 'bank', label: 'Live bank' }])
+})
