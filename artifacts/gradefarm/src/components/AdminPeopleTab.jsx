@@ -1,5 +1,8 @@
-import { adminApiPatch } from '../lib/adminApi'
-import { confirmDialog } from '../lib/dialog'
+import { adminApiPatch, adminApiPost } from '../lib/adminApi'
+import { confirmDialog, alertDialog } from '../lib/dialog'
+import GamsatFeedback from './GamsatFeedback'
+import { showReset } from '../lib/gamsatFeedback'
+import { ui as adminUi, btn } from '../lib/adminUi'
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -671,6 +674,19 @@ export default function AdminPeopleTab({ profile, pendingApps = 0, onApplication
               />
 
               <PersonPlan person={person} reload={reloadPerson} onChanged={() => loadSubscriptions(selected.id)} />
+              <GamsatFeedback key={selected.id} mode="viewer" studentId={selected.id} hideWhenEmpty
+                studentName={selected.display_name || ''} frame={{ ...adminUi.card, padding: 16, margin: '12px 0', maxWidth: 'none' }}>
+                {(line, reload, viewer) => showReset(viewer, line) && (
+                  <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {[['writing', 'Writing'], ['reasoning', 'Reasoning']].filter(([k]) => line[k]?.attemptId).map(([k, label]) => (
+                      <button key={k} type="button" style={btn('secondary')} onClick={async () => {
+                        if (!(await confirmDialog(`Reset this student's first ${label} attempt at ${line.name}? It is kept as a retake, and their next start counts as their first attempt.`, { title: 'Reset first attempt?', confirm: 'Reset' }))) return
+                        try { await adminApiPost(`/api/admin/mocks/attempts/${line[k].attemptId}/reset-first`, {}); reload() } catch (e) { alertDialog(e.message) }
+                      }}>Reset {label}</button>
+                    ))}
+                  </span>
+                )}
+              </GamsatFeedback>
               <PersonParent person={person} reload={reloadPerson} onChanged={() => load(true)} />
 
               {/* Role management */}

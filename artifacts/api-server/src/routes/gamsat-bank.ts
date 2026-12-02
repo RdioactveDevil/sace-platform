@@ -7,7 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
-import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion, mockUnits, removeMockUnit } from "../lib/mock-papers";
+import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion, mockUnits, removeMockUnit, resetFirstAttempt } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -147,6 +147,19 @@ router.delete("/admin/mocks/:id/units/:key", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] remove mock unit failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks/attempts/:id/reset-first — admins only; the attempt becomes a retake.
+router.post("/admin/mocks/attempts/:id/reset-first", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await resetFirstAttempt(getServiceClient(), caller, String(req.params.id));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] reset first attempt failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

@@ -218,7 +218,7 @@ type FeedbackShape = {
  */
 export async function markEssay(
   input: { essayType: string; subject: string; prompt: string; content: unknown; mode?: string; imageUrl?: string },
-  opts: { band?: boolean } = {},
+  opts: { band?: boolean | "optional" } = {},
   deps: { ask?: (system: string, user: string) => Promise<string> } = {},
 ): Promise<Feedback> {
   const ask = deps.ask ?? ((s: string, u: string) => callClaude(s, u, 3600));
@@ -247,8 +247,10 @@ export async function markEssay(
     : [];
   let band: number | undefined;
   if (opts.band) {
-    if (typeof parsed.band !== "number" || !Number.isFinite(parsed.band)) throw new Error("The marker gave no band for this essay");
-    band = Math.min(100, Math.max(0, Math.round(parsed.band)));
+    const ok = typeof parsed.band === "number" && Number.isFinite(parsed.band);
+    // Mocks need a band; practice ("optional") is still marked without one.
+    if (!ok && opts.band === true) throw new Error("The marker gave no band for this essay");
+    if (ok) band = Math.min(100, Math.max(0, Math.round(parsed.band as number)));
   }
   return {
     overallImpression: parsed.overallImpression,

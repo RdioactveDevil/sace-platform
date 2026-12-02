@@ -313,3 +313,13 @@ export async function removeMockUnit(db: SupabaseClient, caller: { isAdmin: bool
   await db.from("mock_passages").delete().eq("id", key).eq("paper_id", paperId);
   return { status: 200, body: { removed: ids.length } };
 }
+
+/** Make a student's first attempt at a sitting count as a retake, so their next start is first again (admins only). */
+export async function resetFirstAttempt(db: SupabaseClient, caller: { isAdmin: boolean }, attemptId: string): Promise<Result> {
+  if (!caller.isAdmin) return { status: 403, body: { error: "Only admins reset a first attempt" } };
+  const { data } = await db.from("mock_attempts").select("id, first_attempt").eq("id", attemptId).maybeSingle();
+  if (!data) return { status: 404, body: { error: "Attempt not found" } };
+  if (!(data as Obj).first_attempt) return { status: 409, body: { error: "This attempt is already a retake" } };
+  await db.from("mock_attempts").update({ first_attempt: false }).eq("id", attemptId);
+  return { status: 200, body: { reset: attemptId } };
+}

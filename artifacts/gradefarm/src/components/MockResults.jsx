@@ -44,7 +44,10 @@ export default function MockResults({ theme = 'dark' }) {
 
   return (
     <div style={{ padding: '18px 28px', maxWidth: 1100, margin: '0 auto', fontFamily: FONT_B }}>
-      <button type="button" style={btn('secondary')} onClick={() => navigate('/mocks')}>← GAMSAT mocks</button>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" style={btn('secondary')} onClick={() => navigate('/mocks')}>← GAMSAT mocks</button>
+        <button type="button" style={btn('secondary')} onClick={() => navigate('/my-stats')}>See your GAMSAT feedback</button>
+      </div>
       <h1 style={{ fontSize: 22, fontWeight: 800, margin: '12px 0 4px', color: 'var(--t-text)' }}>
         {r.attempt.sitting === 'writing' ? 'Writing sitting results' : 'Reasoning sitting results'}{r.retake ? ' (retake)' : ''}
       </h1>

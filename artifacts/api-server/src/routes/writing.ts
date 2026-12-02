@@ -5,6 +5,7 @@ import { getSupabaseService, loadWritingAttemptForViewer } from "../lib/writing-
 import { requireUser } from "../lib/auth";
 import { pickTheme } from "../lib/writing-themes";
 import { blockAwaitingParent, loadStudentContext } from "../lib/parent-consent";
+import { savePracticeEssay } from "../lib/gamsat-practice-essays";
 import { YEAR_RANGES, callClaude, extractJson, contentToPlainText, isSubstantiallyEmpty, EMPTY_SUBMISSION_RESPONSE, isGamsat, markEssay } from "../lib/essay-marking";
 
 const router = Router();
@@ -124,7 +125,21 @@ router.post("/writing/feedback", async (req, res) => {
   }
 
   try {
-    res.json(await markEssay({ essayType, subject, prompt, content, mode: modeStr, imageUrl }));
+    if (!isGamsat(essayType)) {
+      res.json(await markEssay({ essayType, subject, prompt, content, mode: modeStr, imageUrl }));
+      return;
+    }
+    // GAMSAT practice: ask for a band too, and keep the essay for the feedback page.
+    const input = { essayType, subject, prompt, content, mode: modeStr, imageUrl };
+    const feedback = await markEssay(input, { band: "optional" });
+    let saved: { saved: boolean; attemptId?: string } = { saved: false };
+    try {
+      const attemptId = await savePracticeEssay(caller.admin, caller.userId, input, feedback);
+      if (attemptId) saved = { saved: true, attemptId };
+    } catch (err) {
+      logger.error({ err }, "Failed to save a GAMSAT practice essay");
+    }
+    res.json({ ...feedback, ...saved });
   } catch (err) {
     const message = (err as Error).message || "";
     if (/parse/i.test(message)) {
