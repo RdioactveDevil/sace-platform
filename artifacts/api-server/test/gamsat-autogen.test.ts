@@ -19,7 +19,7 @@ export const autogenWorld = (): FakeDb => ({ tables: {
     { id: "s2", topic_id: "t2", name: "Artworks", order_index: 0 },
     { id: "sv", topic_id: "tv", name: "Organelles", order_index: 0 },
   ],
-  passages: [], questions: [], draft_questions: [], mock_passages: [], gamsat_generation_runs: [],
+  passages: [], questions: [], draft_questions: [], mock_passages: [], gamsat_generation_runs: [], gamsat_set_log: [],
 } });
 
 const ok = { verdict: "correct", explanation: "" };
@@ -90,12 +90,13 @@ test("passing sets go live, failing sets are queued", async () => {
   const live = w.tables.passages.find((p) => p.title === "Live one")!;
   const queued = w.tables.passages.find((p) => p.title === "Queued one")!;
   assert.equal(live.auto_checked, true);
-  assert.ok((live.gate_report as Obj).questions);
+  const logOf = (id: unknown) => w.tables.gamsat_set_log.find((l) => l.passage_id === id)!;
+  assert.ok((logOf(live.id).gate_report as Obj).questions);
   assert.equal(w.tables.questions.filter((q) => q.passage_id === live.id).length, 3);
   assert.ok(w.tables.questions.filter((q) => q.passage_id === live.id).every((q) => q.curriculum_id === "c1" && q.subtopic_id === "s1"));
   assert.deepEqual(r.liveQuestionIds.sort(), w.tables.questions.filter((q) => q.passage_id === live.id).map((q) => String(q.id)).sort());
   assert.equal(w.tables.draft_questions.filter((d) => d.passage_id === queued.id).length, 3);
-  assert.ok(((queued.gate_report as Obj).reasons as string[]).includes("exam_check_failed"));
+  assert.ok(((logOf(queued.id).gate_report as Obj).reasons as string[]).includes("exam_check_failed"));
   const run = w.tables.gamsat_generation_runs[0];
   assert.deepEqual([run.sets_attempted, run.sets_live, run.sets_queued, !!run.finished_at], [2, 1, 1, true]);
 });

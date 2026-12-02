@@ -33,6 +33,41 @@ export function comebackEarned(results) {
   return results.filter(Boolean).length * 2 >= results.length
 }
 
+/** The ids to take out of the session when the server refuses a question: its whole set (or just it). */
+export function refusedSet(questions, q) {
+  if (!q?.passage_id) return [q.id]
+  return (questions || []).filter(x => x.passage_id === q.passage_id).map(x => x.id)
+}
+
+/** Rows the session doesn't have yet. */
+export function unseenRows(rows, bank) {
+  const have = new Set((bank || []).map(q => q.id))
+  return (rows || []).filter(q => !have.has(q.id))
+}
+
+/**
+ * The waiting screen's next step. phase 'request': the top-up reply; 'poll':
+ * a status check while another run writes; 'since': questions published since
+ * the session started. It only stops after checking for sets someone else's
+ * run already published.
+ */
+export function nextWaitStep(phase, result, opts = {}) {
+  const got = (result?.questions || []).length > 0
+  if (phase === 'request') {
+    if (result?.status === 'done' && got) return { action: 'deliver' }
+    if (result?.status === 'busy') return { action: 'poll' }
+    return { action: 'checkSince', then: result?.status === 'capped' ? 'capped' : 'failed' }
+  }
+  if (phase === 'poll') {
+    if (got) return { action: 'deliver' }
+    if (result?.running && opts.canPoll) return { action: 'poll' }
+    if (!result?.running && (opts.retriesLeft || 0) > 0) return { action: 'retry' }
+    return { action: 'stop', status: 'failed' }
+  }
+  if (phase === 'since') return got ? { action: 'deliver' } : { action: 'stop', status: opts.then || 'failed' }
+  return { action: 'stop', status: 'failed' }
+}
+
 async function api(method, path, body) {
   const res = await fetch(path, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) })
   const data = await res.json().catch(() => ({}))

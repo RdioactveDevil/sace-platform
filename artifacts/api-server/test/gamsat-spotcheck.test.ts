@@ -19,7 +19,7 @@ function world(): FakeDb {
     passages: [set("A", "c1", { created_at: iso(T - 2 * D) }), set("B", "c1"), set("R", "c1", { reviewed_at: iso(T) }), set("V", "v1")],
     questions: [...qs("A", "c1"), ...qs("B", "c1"), ...qs("R", "c1"), ...qs("V", "v1")],
     question_reports: [{ id: "r1", question_id: "Bq1", reported_at: iso(T), resolved_at: null, ai_status: "pending" }],
-    curriculum_hidden_questions: [],
+    curriculum_hidden_questions: [], gamsat_set_log: [],
   } };
 }
 
@@ -75,25 +75,27 @@ test("fix key repairs and reviews a pulled set", async () => {
   assert.ok(b.reviewed_at);
   assert.equal(b.pulled_at, null);
   assert.equal(w.tables.curriculum_hidden_questions.length, 0);
-  const last = (b.fix_log as Obj[]).at(-1)!;
+  const last = (w.tables.gamsat_set_log.find((l) => l.passage_id === "B")!.fix_log as Obj[]).at(-1)!;
   assert.deepEqual([last.kind, last.questionId, last.from, last.to, last.by], ["key", "Bq2", 0, 3, "rev"]);
 });
 
 test("undo restores an automatic key fix, a hidden question and a pulled set", async () => {
   const w = world();
   const b = w.tables.passages.find((p) => p.id === "B")!;
-  b.fix_log = [{ kind: "key", questionId: "Bq1", from: 1, to: 0, oldSolution: "the first" }, { kind: "hidden", questionId: "Bq3" }];
+  void b;
+  w.tables.gamsat_set_log.push({ passage_id: "B", fix_log: [{ kind: "key", questionId: "Bq1", from: 1, to: 0, oldSolution: "the first" }, { kind: "hidden", questionId: "Bq3" }], needs_look: true });
+  const logB = () => w.tables.gamsat_set_log.find((l) => l.passage_id === "B")!.fix_log as Obj[];
   w.tables.curriculum_hidden_questions.push({ curriculum_id: "c1", question_id: "Bq3", reason: "auto_removed" });
   const db = fakeSupabase(w);
   assert.equal((await undoFix(db, reviewer as never, "B", 0)).status, 200);
   const q = w.tables.questions.find((x) => x.id === "Bq1")!;
   assert.deepEqual([q.answer_index, q.solution], [1, "the first"]);
-  assert.equal(((b.fix_log as Obj[])[0]).undone, true);
+  assert.equal(logB()[0].undone, true);
   assert.equal((await undoFix(db, reviewer as never, "B", 0)).status, 409, "already undone");
   await undoFix(db, reviewer as never, "B", 1);
   assert.equal(w.tables.curriculum_hidden_questions.length, 0);
   await pullBackSet(db, "B", "x");
-  const idx = (w.tables.passages.find((p) => p.id === "B")!.fix_log as Obj[]).length - 1;
+  const idx = logB().length - 1;
   await undoFix(db, admin as never, "B", idx);
   assert.equal(w.tables.curriculum_hidden_questions.length, 0);
   assert.equal(w.tables.passages.find((p) => p.id === "B")!.pulled_at, null);

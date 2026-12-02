@@ -6,9 +6,15 @@ const sql = () => readFileSync(new URL("../../../supabase/migrations/20261202000
 
 test("autogen migration adds its columns, run table and lock", () => {
   const s = sql();
-  for (const col of ["auto_checked boolean not null default false", "reviewed_at timestamptz", "reviewed_by uuid", "pulled_at timestamptz", "gate_report jsonb", "fix_log jsonb not null default '[]'"]) {
+  for (const col of ["auto_checked boolean not null default false", "reviewed_at timestamptz", "reviewed_by uuid", "pulled_at timestamptz"]) {
     assert.ok(s.includes(`add column if not exists ${col}`), `missing passages.${col}`);
   }
+  // Gate results and the fix log (which holds old and new keys) stay off passages, which students can read.
+  assert.equal(/alter table public\.passages add column if not exists (gate_report|fix_log)/.test(s), false);
+  assert.ok(s.includes("create table if not exists public.gamsat_set_log"));
+  for (const col of ["passage_id uuid primary key references public.passages", "gate_report jsonb", "fix_log jsonb not null default '[]'", "needs_look boolean not null default false"]) assert.ok(s.includes(col), `missing gamsat_set_log ${col}`);
+  assert.ok(s.includes("alter table public.gamsat_set_log enable row level security"));
+  assert.equal(/create policy[^;]*gamsat_set_log/.test(s), false, "no policies on the set log");
   assert.ok(s.includes("create table if not exists public.gamsat_generation_runs"));
   for (const col of ["curriculum_id uuid", "topic_id uuid not null", "subtopic_id uuid", "triggered_by uuid", "kind text", "started_at timestamptz", "finished_at timestamptz", "sets_attempted int", "sets_live int", "sets_queued int", "error text"]) {
     assert.ok(s.includes(col), `missing run column ${col}`);

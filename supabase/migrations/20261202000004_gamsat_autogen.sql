@@ -3,13 +3,24 @@
 -- spot-check them later, and bad ones are pulled back. Runs are recorded so
 -- the server can hold one run per topic at a time and enforce daily caps.
 
--- A unit's stimulus carries its auto-check state, gate results and fix history.
+-- A unit's stimulus carries its auto-check state.
 alter table public.passages add column if not exists auto_checked boolean not null default false;
 alter table public.passages add column if not exists reviewed_at timestamptz;
 alter table public.passages add column if not exists reviewed_by uuid;
 alter table public.passages add column if not exists pulled_at timestamptz;
-alter table public.passages add column if not exists gate_report jsonb;
-alter table public.passages add column if not exists fix_log jsonb not null default '[]';
+
+-- Each set's gate results and the log of automatic fixes. Kept apart from
+-- passages, which students can read: the log holds old and new answer keys.
+-- needs_look: an automatic fix happened that a reviewer hasn't seen yet.
+create table if not exists public.gamsat_set_log (
+  passage_id uuid primary key references public.passages (id) on delete cascade,
+  gate_report jsonb,
+  fix_log jsonb not null default '[]',
+  needs_look boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+create index if not exists gamsat_set_log_needs_look on public.gamsat_set_log (needs_look) where needs_look;
+alter table public.gamsat_set_log enable row level security;
 
 -- One row per generation run (student top-up, comeback top-up or admin seed).
 create table if not exists public.gamsat_generation_runs (

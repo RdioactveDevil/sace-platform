@@ -15,7 +15,7 @@ function world(n = 4, extra: Obj = {}): FakeDb {
     curriculum_topics: [{ id: "t1", curriculum_id: "c1", name: "Prose", order_index: 0, question_style: "gamsat_text" }],
     passages: [{ id: "P", curriculum_id: "c1", title: "A walk", kind: "prose", body: "Text.", auto_checked: true, reviewed_at: null, pulled_at: null, fix_log: [], created_at: iso(T - D), ...extra }],
     questions: Array.from({ length: n }, (_, i) => ({ id: `q${i + 1}`, curriculum_id: "c1", subject: "GAMSAT Section 1", topic: "Prose", subtopic: "Modern", passage_id: "P", set_position: i + 1, question: `Q${i + 1}?`, options: ["a", "b", "c", "d"], answer_index: 0, solution: "s", difficulty: 3, skills: ["inference"] })),
-    curriculum_hidden_questions: [], question_reports: [], answer_log: [],
+    curriculum_hidden_questions: [], question_reports: [], answer_log: [], gamsat_set_log: [],
   } };
 }
 
@@ -40,7 +40,8 @@ test("three reports pull an unreviewed set; reviewed sets stay", async () => {
   assert.equal(await checkReportPullBack(db, "q2"), true);
   assert.ok(w.tables.passages[0].pulled_at);
   assert.equal(w.tables.curriculum_hidden_questions.filter((h) => h.reason === "pulled_back").length, 4);
-  assert.equal(((w.tables.passages[0].fix_log as Obj[])[0]).kind, "pulled");
+  assert.equal(((w.tables.gamsat_set_log[0].fix_log as Obj[])[0]).kind, "pulled");
+  assert.equal(w.tables.gamsat_set_log[0].needs_look, true, "an automatic pull asks a reviewer to look");
 
   const w2 = world(4, { reviewed_at: iso(T - 2 * D) });
   for (const q of ["q1", "q2", "q3"]) w2.tables.question_reports.push({ id: `r${q}`, question_id: q, reported_at: iso(T - MIN) });
@@ -83,7 +84,7 @@ test("report fixes rewrite keys and log them", async () => {
   const q1 = w.tables.questions.find((q) => q.id === "q1")!;
   assert.equal(q1.answer_index, 2);
   assert.equal(w.tables.question_reports[0].ai_status, "fixed_index");
-  const log = w.tables.passages[0].fix_log as Obj[];
+  const log = w.tables.gamsat_set_log[0].fix_log as Obj[];
   assert.deepEqual([log[0].kind, log[0].questionId, log[0].from, log[0].to, log[0].oldSolution], ["key", "q1", 0, 2, "s"]);
 });
 

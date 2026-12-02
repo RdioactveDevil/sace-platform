@@ -260,6 +260,10 @@ type AutoDeps = {
   store?: (c: Candidate, verdict: ScreenVerdict) => Promise<{ stimulus: Stimulus; removeImage: () => Promise<unknown> } | { error: string }>;
   /** Write and check the questions for a stored image (every question kept, with its verdict). */
   check?: (stimulus: Stimulus, verdict: ScreenVerdict) => Promise<AutoProduced | null>;
+  /** Each set as soon as it's ready (so it's saved even if the run is cut off later). */
+  onSet?: (p: AutoProduced) => Promise<void>;
+  /** Don't start another image after this time (epoch ms). */
+  deadline?: number;
 };
 
 /**
@@ -282,6 +286,7 @@ export async function autoVisualSets(admin: SupabaseClient, target: UnitTarget, 
   const out: AutoProduced[] = [];
   for (const c of await search(kind, theme, SEARCH_POOL)) {
     if (out.length >= count) break;
+    if (deps.deadline && Date.now() >= deps.deadline) break;
     try {
       if (await used(c.sourceUrl)) continue;
       const verdict = await screen(c);
@@ -291,6 +296,7 @@ export async function autoVisualSets(admin: SupabaseClient, target: UnitTarget, 
       const produced = await check(stored.stimulus, verdict);
       if (!produced) { await stored.removeImage(); continue; }
       out.push(produced);
+      if (deps.onSet) await deps.onSet(produced);
     } catch (err) {
       logger.warn({ err: (err as Error).message, source: c.sourceUrl }, "[visual-stimulus] automatic set failed");
     }

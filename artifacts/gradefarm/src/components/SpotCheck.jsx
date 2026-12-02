@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { adminApiGet, adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
-import { gateSummary, fixSummary, seedLine } from '../lib/spotCheck'
+import { gateSummary, fixSummary, seedLine, seedProgress } from '../lib/spotCheck'
 import { ui, btn, note, chip, FONT_B } from '../lib/adminUi'
 import PassageView from './PassageView'
 import MathText from './MathText'
@@ -99,15 +99,24 @@ function SeedControl({ curriculumId, subject }) {
   const seed = async () => {
     if (!(await confirmDialog(`Write sets for ${subject} until each topic has 30 live sets? They go live as auto-checked and appear here for spot-checks.`, { title: 'Seed GAMSAT practice?', confirm: 'Start' }))) return
     stopRef.current = false; setRunning(true)
-    let busy = 0
+    // A topic that adds nothing twice in a row, or errors, is passed over so the rest still get seeded.
+    let state = { skip: [], last: {} }
+    let busy = 0, errors = 0
     while (!stopRef.current) {
       try {
-        const r = await adminApiPost('/api/admin/gamsat/seed', { curriculumId })
+        const r = await adminApiPost('/api/admin/gamsat/seed', { curriculumId, skip: state.skip })
+        errors = 0
+        if (r.done) { setLine(state.skip.length ? `Done, except ${state.skip.join(', ')} (no new sets there this time)` : seedLine(r)); break }
         setLine(seedLine(r))
-        if (r.done) break
         busy = r.busy ? busy + 1 : 0
-        if (busy >= 3) { setLine(l => `${l}. Stopped: another run keeps writing for this topic`); break }
-      } catch (e) { setLine(`Stopped: ${e.message}`); break }
+        if (busy >= 3) { state = { ...state, skip: [...state.skip, r.topic] }; busy = 0; continue }
+        state = seedProgress(state, r)
+      } catch (e) {
+        // Each run stops itself inside the time limit, so an error is unusual: stop after two in a row.
+        errors++
+        setLine(`A batch failed (${e.message})${errors >= 2 ? '. Stopped' : '. Trying again'}`)
+        if (errors >= 2) break
+      }
     }
     setRunning(false)
   }

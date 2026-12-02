@@ -61,7 +61,7 @@ import BreakTime from './BreakTime'
 import WaitWithGame from './WaitWithGame'
 import { isGamsatSubject } from '../lib/mockSitting'
 import { skillName } from '../lib/gamsatSkills'
-import { requestTopUp, fetchTopUpStatus, requestComeback, unitEnded, nextPoll, comebackEarned, OUT_TODAY_COPY } from '../lib/autogen'
+import { requestTopUp, fetchTopUpStatus, requestComeback, unitEnded, nextPoll, comebackEarned, OUT_TODAY_COPY, refusedSet, unseenRows, nextWaitStep } from '../lib/autogen'
 import RankUpModal from './RankUpModal'
 import SessionWins from './SessionWins'
 import { breakDue, nextBreakAt, rankUp, BREAK_EVERY } from '../lib/engagement'
@@ -346,6 +346,8 @@ export default function QuizScreen({
   const comebackQueueRef = useRef([])
   const comebackResultsRef = useRef([])
   const generationTargetRef = useRef(null)
+  // Questions the server refused (a set pulled or retired mid-session): never served again this session.
+  const excludedRef = useRef(new Set())
   const [comebackSkill, setComebackSkill] = useState(null)
   const [comebackNote, setComebackNote] = useState(null)
   // Human-readable reason the last auto-generation attempt failed, shown on the
@@ -651,7 +653,8 @@ export default function QuizScreen({
 
   // `review` is the list to draw from in 'review' mode; starting a review
   // passes it in, since the reviewIds prop only updates on the next render.
-  const loadNext = useCallback((answered, map, mode = 'new', subtopics = [], targetDiff = null, review = reviewIds) => {
+  const loadNext = useCallback((answeredIn, map, mode = 'new', subtopics = [], targetDiff = null, review = reviewIds) => {
+    const answered = excludedRef.current.size ? [...answeredIn, ...excludedRef.current] : answeredIn
     // A consolidation round ends once it has its run of right answers or its
     // question count. Remediation for the last answer finishes first: it calls
     // this when it's done.
@@ -1035,17 +1038,24 @@ export default function QuizScreen({
         else finishWait(qs)
       }
       const stop = (status) => setWaitState({ status })
+      const sessionStart = sessionStartRef.current?.at || startedAt
+      let retriesLeft = 1
+      const step = async (phase, result, opts) => {
+        const next = nextWaitStep(phase, result, opts)
+        if (next.action === 'deliver') return deliver(unseenRows(result.questions, questions).length ? unseenRows(result.questions, questions) : result.questions)
+        if (next.action === 'poll') return setTimeout(poll, 10_000)
+        if (next.action === 'retry') { retriesLeft--; return step('request', await requestTopUp(subject, topicCode, 'exhausted')) }
+        if (next.action === 'checkSince') {
+          const st = await fetchTopUpStatus(subject, topicCode, sessionStart)
+          return step('since', { questions: unseenRows(st.questions, questions) }, { then: next.then })
+        }
+        stop(next.status)
+      }
       const poll = async () => {
         const st = await fetchTopUpStatus(subject, topicCode, startedAt)
-        if (st.questions?.length) return deliver(st.questions)
-        if (!st.running || nextPoll(startedAt, Date.now()) == null) return stop('failed')
-        setTimeout(poll, nextPoll(startedAt, Date.now()))
+        step('poll', { running: st.running, questions: unseenRows(st.questions, questions) }, { canPoll: nextPoll(startedAt, Date.now()) != null, retriesLeft })
       }
-      requestTopUp(subject, topicCode, 'exhausted').then(r => {
-        if (r.status === 'done') return r.questions?.length ? deliver(r.questions) : stop('failed')
-        if (r.status === 'busy') { setTimeout(poll, 10_000); return }
-        stop(r.status === 'capped' ? 'capped' : 'failed')
-      })
+      requestTopUp(subject, topicCode, 'exhausted').then(r => step('request', r))
       return
     }
 
@@ -1156,9 +1166,16 @@ export default function QuizScreen({
       requestTopUp(subject, topicCode, 'low').then(r => {
         if (r.status === 'done' && r.questions?.length && typeof onBankQuestionsAdded === 'function') onBankQuestionsAdded(r.questions)
         if (lowestSubtopic && (r.status === 'capped' || r.status === 'failed' || (r.status === 'done' && !r.questions?.length))) prefetchBarrenSubtopicsRef.current.add(lowestSubtopic)
-        // Another run is writing for this topic: try again in a minute, not on every answer.
-        if (r.status === 'busy') setTimeout(() => { backgroundPrefetchAttempted.current = false }, 60_000)
-        else backgroundPrefetchAttempted.current = false
+        // Another run is writing for this topic: pick up what it publishes, then allow another top-up.
+        if (r.status === 'busy') {
+          const since = Date.now()
+          setTimeout(async () => {
+            const st = await fetchTopUpStatus(subject, topicCode, since - 60_000)
+            const fresh = unseenRows(st.questions, questions)
+            if (fresh.length && typeof onBankQuestionsAdded === 'function') onBankQuestionsAdded(fresh)
+            backgroundPrefetchAttempted.current = false
+          }, 90_000)
+        } else backgroundPrefetchAttempted.current = false
       })
       return
     }
@@ -1508,6 +1525,15 @@ export default function QuizScreen({
       checkingRef.current = false
       setChecking(false)
       if (err?.status === 409 && err.body?.code === 'held' && err.body.heldQuestionId && await showHeldQuestion(err.body.heldQuestionId)) return
+      // Refused: the question (a GAMSAT set pulled or retired for review) has left practice. Drop its set and move on.
+      if (err?.status === 403 && q.passage_id) {
+        for (const id of refusedSet(questions, q)) excludedRef.current.add(id)
+        comebackQueueRef.current = comebackQueueRef.current.filter(id => !excludedRef.current.has(id))
+        setComebackNote('That set was taken out for review. Here is the next question.')
+        setTimeout(() => setComebackNote(null), 3200)
+        loadNext(sessionAnswered, struggleMap, quizMode, effectiveSubtopics)
+        return
+      }
       // A reply from the server isn't a connection problem: say what it said.
       setCheckError(err?.status === 409 && err.body?.code === 'mark_first'
         ? 'Mark your answer first.'

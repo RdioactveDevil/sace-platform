@@ -24,3 +24,15 @@ test('seed progress line', () => {
   assert.equal(seedLine({ done: true }), 'Every topic has 30 live sets')
   assert.equal(seedLine({ topic: 'Prose', liveSets: 2, target: 30, busy: true }), 'Prose: 2 of 30 sets (another run is writing for this topic)')
 })
+
+test('seeding skips a topic that makes no progress', async () => {
+  const { seedProgress } = await import('./spotCheck.js')
+  let st = { skip: [], last: {} }
+  st = seedProgress(st, { topic: 'Prose', liveSets: 4 })
+  assert.deepEqual(st.skip, [])
+  st = seedProgress(st, { topic: 'Prose', liveSets: 4 })
+  assert.deepEqual(st.skip, ['Prose'], 'no new sets: move on')
+  st = seedProgress(st, { error: 'timed out', topic: 'Visual' })
+  assert.deepEqual(st.skip, ['Prose', 'Visual'], 'an error on a topic: move on')
+  assert.deepEqual(seedProgress({ skip: [], last: {} }, { topic: 'Poetry', liveSets: 6, busy: true }).skip, [], 'busy is not stuck')
+})

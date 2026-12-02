@@ -44,3 +44,15 @@ export function seedLine(r) {
   if (r?.done) return 'Every topic has 30 live sets'
   return `${r.topic}: ${r.liveSets} of ${r.target} sets${r.busy ? ' (another run is writing for this topic)' : ''}`
 }
+
+/** The seed loop's memory: a topic that adds no sets twice in a row, or errors, is skipped for the rest of the run. */
+export function seedProgress(state, r) {
+  const skip = [...(state?.skip || [])]
+  const last = { ...(state?.last || {}) }
+  if (r?.error) { if (r.topic && !skip.includes(r.topic)) skip.push(r.topic); return { skip, last } }
+  if (r?.topic && !r.busy) {
+    if (last[r.topic] === r.liveSets && !skip.includes(r.topic)) skip.push(r.topic)
+    last[r.topic] = r.liveSets
+  }
+  return { skip, last }
+}

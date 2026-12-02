@@ -12,6 +12,8 @@ import { produceUnitChecked, isGamsatStyle, type GamsatStyle, type GamsatUnit } 
 import type { ExamCheck } from "./exam-likeness";
 import { insertPassageSets } from "./passages";
 import { autoVisualSets } from "./visual-stimulus";
+import { withoutAnswers } from "./grade";
+import { hiddenIds, writeSetLog } from "./gamsat-pullback";
 
 type Obj = Record<string, unknown>;
 
@@ -20,6 +22,11 @@ export const VISUAL_PER_RUN = 3;
 export const TOPIC_DAILY_SETS = 40;
 export const STUDENT_DAILY_RUNS = 10;
 export const RUN_STALE_MS = 300_000;
+/** A run stops starting or waiting on sets after this, so it finishes inside Vercel's 300 s. */
+export const RUN_DEADLINE_MS = 240_000;
+const PAGE = 1000;
+const CHUNK = 200;
+const plannedSets = (t: { style: string }) => (t.style === "visual" ? VISUAL_PER_RUN : SETS_PER_RUN);
 
 export type RunKind = "topup" | "comeback" | "seed";
 export type RunTarget = {
@@ -71,7 +78,7 @@ export async function claimRun(db: SupabaseClient, target: RunTarget, userId: st
     const since = iso(dayStart(now));
     const { data: topicRuns } = await db.from("gamsat_generation_runs").select("kind, sets_attempted").eq("topic_id", target.topicId).gte("started_at", since);
     const used = ((topicRuns || []) as Obj[]).filter((r) => r.kind !== "seed").reduce((sum, r) => sum + (Number(r.sets_attempted) || 0), 0);
-    if (used + SETS_PER_RUN > TOPIC_DAILY_SETS) return { ok: false, status: "capped" };
+    if (used + plannedSets(target) > TOPIC_DAILY_SETS) return { ok: false, status: "capped" };
     if (userId) {
       const { data: mine } = await db.from("gamsat_generation_runs").select("kind").eq("triggered_by", userId).gte("started_at", since);
       if (((mine || []) as Obj[]).filter((r) => r.kind === "topup" || r.kind === "comeback").length >= STUDENT_DAILY_RUNS) return { ok: false, status: "capped" };
@@ -79,6 +86,8 @@ export async function claimRun(db: SupabaseClient, target: RunTarget, userId: st
   }
   const { data: row, error } = await db.from("gamsat_generation_runs").insert({
     curriculum_id: target.curriculumId, topic_id: target.topicId, subtopic_id: target.subtopicId, triggered_by: userId, kind, started_at: iso(now),
+    // Counted now, so a run killed before it finishes still uses up the topic's cap.
+    sets_attempted: plannedSets(target),
   }).select("id").single();
   if (error || !row) {
     if (error && (error as { code?: string }).code === "23505") return { ok: false, status: "busy" };
@@ -114,7 +123,8 @@ async function publishLive(db: SupabaseClient, target: RunTarget, unit: GamsatUn
   if (!passageId) return [];
   // Live questions carry their curriculum and subtopic, like reviewed ones (practice and comebacks look them up by it).
   await db.from("questions").update({ curriculum_id: target.curriculumId, subtopic_id: target.subtopicId }).eq("passage_id", passageId);
-  await db.from("passages").update({ auto_checked: true, gate_report: gateReport(g, exam, Date.now()) }).eq("id", passageId);
+  await db.from("passages").update({ auto_checked: true }).eq("id", passageId);
+  await writeSetLog(db, passageId, { gate_report: gateReport(g, exam, Date.now()) });
   return rows.map((r) => String(r.id));
 }
 
@@ -126,7 +136,7 @@ async function queueForReview(db: SupabaseClient, target: RunTarget, unit: Gamsa
     curriculumId: target.curriculumId, subtopicId: target.subtopicId, topicCode: target.topicCode, unitPositions: true,
   });
   const passageId = rows[0]?.passage_id;
-  if (passageId) await db.from("passages").update({ gate_report: gateReport(g, exam, Date.now()) }).eq("id", String(passageId));
+  if (passageId) await writeSetLog(db, String(passageId), { gate_report: gateReport(g, exam, Date.now()) });
 }
 
 /**
@@ -135,7 +145,13 @@ async function queueForReview(db: SupabaseClient, target: RunTarget, unit: Gamsa
  */
 export async function runTopUp(
   db: SupabaseClient, target: RunTarget, runId: string,
-  deps: { produce?: () => Promise<Produced | null>; visual?: (target: RunTarget, count: number) => Promise<Produced[]>; sets?: number } = {},
+  deps: {
+    produce?: () => Promise<Produced | null>;
+    /** Visual sets; each is handed to onSet as soon as it's ready, so it is saved even if the run is cut off. */
+    visual?: (target: RunTarget, count: number, onSet: (p: Produced) => Promise<void>, deadline: number) => Promise<unknown>;
+    sets?: number;
+    deadlineMs?: number;
+  } = {},
 ): Promise<{ liveQuestionIds: string[]; live: number; queued: number; attempted: number }> {
   const out = { liveQuestionIds: [] as string[], live: 0, queued: 0, attempted: 0 };
   try {
@@ -153,21 +169,32 @@ export async function runTopUp(
         out.queued++;
       }
     };
+    const deadlineMs = deps.deadlineMs ?? RUN_DEADLINE_MS;
+    const deadline = Date.now() + deadlineMs;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const overtime = new Promise<"deadline">((resolve) => { timer = setTimeout(() => resolve("deadline"), deadlineMs); });
+    const safely = async (p: Produced | null) => {
+      try { await handle(p); } catch (err) { logger.warn({ err: (err as Error).message, topic: target.topic }, "[gamsat-autogen] saving a set failed"); }
+    };
+    let work: Promise<unknown>;
     if (target.style === "visual") {
-      const count = deps.sets ?? VISUAL_PER_RUN;
-      out.attempted = count;
-      const visual = deps.visual ?? ((t: RunTarget, n: number) => autoVisualSets(db, t, n) as Promise<Produced[]>);
-      for (const p of await visual(target, count)) {
-        try { await handle(p); } catch (err) { logger.warn({ err: (err as Error).message }, "[gamsat-autogen] visual set failed"); }
-      }
+      out.attempted = deps.sets ?? VISUAL_PER_RUN;
+      const visual = deps.visual ?? ((t: RunTarget, n: number, onSet: (p: Produced) => Promise<void>, d: number) =>
+        autoVisualSets(db, t, n, { onSet: onSet as never, deadline: d }));
+      work = visual(target, out.attempted, safely, deadline);
     } else {
       const style = target.style;
       const produce = deps.produce ?? (() => produceUnitChecked({ style, topicName: target.topic, subtopicName: target.subtopic, examContext: target.examContext }));
-      const count = deps.sets ?? SETS_PER_RUN;
-      out.attempted = count;
-      await Promise.all(Array.from({ length: count }, async () => {
-        try { await handle(await produce()); } catch (err) { logger.warn({ err: (err as Error).message, topic: target.topic }, "[gamsat-autogen] set failed"); }
+      out.attempted = deps.sets ?? SETS_PER_RUN;
+      work = Promise.all(Array.from({ length: out.attempted }, async () => {
+        try { await safely(await produce()); } catch (err) { logger.warn({ err: (err as Error).message, topic: target.topic }, "[gamsat-autogen] set failed"); }
       }));
+    }
+    let ended: "done" | "deadline";
+    try { ended = await Promise.race([work.then(() => "done" as const), overtime]); } finally { clearTimeout(timer); }
+    if (ended === "deadline") {
+      await finishRun(db, runId, { attempted: out.attempted, live: out.live, queued: out.queued }, "deadline");
+      return out;
     }
     await finishRun(db, runId, { attempted: out.attempted, live: out.live, queued: out.queued });
   } catch (err) {
@@ -189,10 +216,31 @@ async function mayGenerate(db: SupabaseClient, c: Who, subject: string): Promise
   return ((data || []) as Obj[]).length > 0;
 }
 
-async function liveRows(db: SupabaseClient, ids: string[]): Promise<Obj[]> {
+const PASSAGE_FOR_STUDENTS = "id, title, kind, body, parts, image_url, alt_text, credit, source_url, licence, table_data, graph, diagram";
+
+/** Questions as a student may see them: their passage attached, answers and solutions removed (staff keep them). */
+async function forStudents(db: SupabaseClient, rows: Obj[], staff: boolean): Promise<Obj[]> {
+  const ids = [...new Set(rows.map((r) => r.passage_id).filter(Boolean).map(String))];
+  const passages = new Map<string, Obj>();
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const { data } = await db.from("passages").select(PASSAGE_FOR_STUDENTS).in("id", ids.slice(i, i + CHUNK));
+    for (const p of (data || []) as Obj[]) {
+      // Only the columns a student may read (the fake database ignores the column list).
+      passages.set(String(p.id), Object.fromEntries(PASSAGE_FOR_STUDENTS.split(", ").map((k) => [k, p[k] ?? null])));
+    }
+  }
+  return rows.map((r) => {
+    const q = staff ? r : (withoutAnswers(r) as Obj);
+    return r.passage_id ? { ...q, passage: passages.get(String(r.passage_id)) ?? null } : q;
+  });
+}
+
+const isStaff = (c: Who) => c.isAdmin || c.isTutor || c.isGamsatReviewer;
+
+async function liveRows(db: SupabaseClient, ids: string[], c: Who): Promise<Obj[]> {
   if (!ids.length) return [];
   const { data } = await db.from("questions").select("*").in("id", ids);
-  return (data || []) as Obj[];
+  return forStudents(db, (data || []) as Obj[], isStaff(c));
 }
 
 /** POST /api/gamsat/topup — write a couple of sets for a subtopic the student is running low on. */
@@ -207,7 +255,7 @@ export async function topUp(db: SupabaseClient, c: Who, body: unknown, now: numb
   if (!claim.ok) return { status: 200, body: { status: claim.status } };
   try {
     const r = await runTopUp(db, target, claim.runId, deps);
-    return { status: 200, body: { status: "done", questions: await liveRows(db, r.liveQuestionIds), live: r.live, queued: r.queued } };
+    return { status: 200, body: { status: "done", questions: await liveRows(db, r.liveQuestionIds, c), live: r.live, queued: r.queued } };
   } catch (err) {
     logger.error({ err: (err as Error).message }, "[gamsat-autogen] top-up failed");
     return { status: 200, body: { status: "failed" } };
@@ -224,14 +272,27 @@ export async function topUpStatus(db: SupabaseClient, c: Who, subject: string, t
   let q = db.from("questions").select("*").eq("curriculum_id", target.curriculumId).gte("created_at", new Date(since).toISOString());
   if (target.subtopicId) q = q.eq("subtopic_id", target.subtopicId);
   const { data } = await q;
-  return { status: 200, body: { running, questions: (data || []) as Obj[] } };
+  const rows = (data || []) as Obj[];
+  const hidden = await hiddenIds(db, rows.map((r) => String(r.id)));
+  return { status: 200, body: { running, questions: await forStudents(db, rows.filter((r) => !hidden.has(String(r.id))), isStaff(c)) } };
 }
 
 /** Live sets per topic of a subject: distinct passages among its live questions. */
+async function liveQuestions(db: SupabaseClient, curriculumId: string): Promise<Obj[]> {
+  const rows: Obj[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data } = await db.from("questions").select("id, topic, subtopic_id, passage_id").eq("curriculum_id", curriculumId).order("id").range(from, from + PAGE - 1);
+    const page = (data || []) as Obj[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+  const hidden = await hiddenIds(db, rows.map((r) => String(r.id)));
+  return rows.filter((r) => !hidden.has(String(r.id)));
+}
+
 async function liveSetsByTopic(db: SupabaseClient, curriculumId: string): Promise<Map<string, number>> {
-  const { data } = await db.from("questions").select("topic, passage_id").eq("curriculum_id", curriculumId);
   const sets = new Map<string, Set<string>>();
-  for (const r of (data || []) as Obj[]) {
+  for (const r of await liveQuestions(db, curriculumId)) {
     if (!r.passage_id) continue;
     const t = String(r.topic || "");
     if (!sets.has(t)) sets.set(t, new Set());
@@ -250,15 +311,16 @@ export async function seedStep(db: SupabaseClient, c: Who, body: unknown, now: n
   const { data: topics } = await db.from("curriculum_topics").select("*").eq("curriculum_id", curriculumId).order("order_index");
   const counts = await liveSetsByTopic(db, curriculumId);
   const list = (topics || []) as Obj[];
-  const ti = list.findIndex((t) => (counts.get(String(t.name)) || 0) < SEED_SETS);
+  // Topics the admin's loop gave up on this time (no progress, or an error) are passed over.
+  const skip = new Set(Array.isArray((body as { skip?: unknown } | null)?.skip) ? ((body as { skip: unknown[] }).skip).map(String) : []);
+  const ti = list.findIndex((t) => !skip.has(String(t.name)) && (counts.get(String(t.name)) || 0) < SEED_SETS);
   if (ti < 0) return { status: 200, body: { done: true, target: SEED_SETS } };
   const topic = list[ti];
   // The subtopic with the fewest live sets.
   const { data: subs } = await db.from("curriculum_subtopics").select("*").eq("topic_id", topic.id as string).order("order_index");
   const subList = (subs || []) as Obj[];
-  const { data: subQs } = await db.from("questions").select("subtopic_id, passage_id").eq("curriculum_id", curriculumId);
   const perSub = new Map<string, Set<string>>();
-  for (const r of (subQs || []) as Obj[]) if (r.passage_id && r.subtopic_id) { const k = String(r.subtopic_id); if (!perSub.has(k)) perSub.set(k, new Set()); perSub.get(k)!.add(String(r.passage_id)); }
+  for (const r of await liveQuestions(db, curriculumId)) if (r.passage_id && r.subtopic_id) { const k = String(r.subtopic_id); if (!perSub.has(k)) perSub.set(k, new Set()); perSub.get(k)!.add(String(r.passage_id)); }
   let si = 0;
   subList.forEach((s, i) => { if ((perSub.get(String(s.id))?.size || 0) < (perSub.get(String(subList[si].id))?.size || 0)) si = i; });
   const target = await resolveTarget(db, subject, `T${ti + 1}.${si + 1}`);
