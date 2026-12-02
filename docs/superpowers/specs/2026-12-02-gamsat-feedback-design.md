@@ -49,7 +49,10 @@ Tutors see the same page for the students they teach. Parents come later.
 4. **Mocks.**
    - One line per mock the student finished, from first attempts only: S1, S2,
      S3, overall, and percentiles once the cohort is big enough.
-   - Each line links to that sitting's results page.
+   - For the student, each line links to that sitting's results page. Tutors
+    and admins see the line without the link. The results page stays
+    owner-only: opening it triggers essay marking and shows the full answer
+    review. *(My call.)*
    - This adds the two items left over from piece 4:
      - **Section 2 percentile:** among finished first Writing sittings with a
        mark.
@@ -137,13 +140,20 @@ Tutors see the same page for the students they teach. Parents come later.
     accuracy instead.
   - Put the result through the piece 4 curve (`estimatedScore`).
   - Needs at least 60 answers in the section.
-- **Blending with a mock.**
-  - A finished mock sitting from the last 56 days counts. Use the student's
-    latest, first attempt or retake. Retakes are inflated by repeated content,
-    so a retake counts at half weight.
-  - With at least 30 practice answers since that mock: estimate = 0.6 × mock +
-    0.4 × practice. Otherwise the mock alone.
-  - With no recent mock, practice alone.
+- **Repeated practice answers.** Only a student's *first* answer to each
+  question inside the window counts, for the estimates and for skills. Redos
+  in review mode and Practise this skill re-serving a missed question don't
+  inflate accuracy. *(My call.)*
+- **Blending with a mock** *(my calls)*.
+  - **Which mock counts:** the latest first attempt finished in the last 56
+    days. If there is none, the latest retake from those 56 days.
+  - **Weight:** a first attempt has weight w = 0.6. A retake has w = 0.3,
+    because repeated content inflates it.
+  - **When a practice estimate also exists** (60 or more answers):
+    estimate = w × mock + (1 − w) × practice.
+  - **When there is no practice estimate:** a first attempt is shown on its
+    own. A retake is shown on its own and labelled "from a retake".
+  - **When there is no recent mock:** practice alone.
 - **Section 2.**
   - The mean band of the student's last 4 marked GAMSAT essays, practice or
     mock.
@@ -155,9 +165,9 @@ Tutors see the same page for the students they teach. Parents come later.
 
 ### Skills
 
-- Each answer adds to every skill its question carries: practice answers from
-  the last 60 days, plus answers in submitted mock sections from the same
-  window.
+- Each answer adds to every skill its question carries: the first practice
+  answer per question in the last 60 days, plus answers in submitted mock
+  sections from the same window.
 - Accuracy is correct ÷ answered, with untagged questions ignored. Names come
   from `gamsat-skills.ts`, with the id as fallback.
 - Only skills with at least 10 answers are listed: weakest first, ties by more
