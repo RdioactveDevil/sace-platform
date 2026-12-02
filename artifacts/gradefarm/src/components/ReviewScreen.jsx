@@ -1,11 +1,14 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import GamsatBankBoard from './GamsatBankBoard'
 import GamsatUnitReview from './GamsatUnitReview'
+import ThemeReview from './ThemeReview'
+
+const SECTION_2_TAB = [{ id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> }]
 import { btn, FONT_B } from '../lib/adminUi'
 
 // /review: the GAMSAT bank board and unit review, for GAMSAT reviewers (and
 // admins). Only GAMSAT subjects appear; everything else stays in Admin.
-export default function ReviewScreen({ profile, theme, extraTabs }) {
+export default function ReviewScreen({ profile, theme }) {
   const location = useLocation()
   const navigate = useNavigate()
   const reviewing = new URLSearchParams(location.search).get('subject')
@@ -18,7 +21,7 @@ export default function ReviewScreen({ profile, theme, extraTabs }) {
           <GamsatUnitReview subject={reviewing} theme={theme} />
         </div>
       ) : (
-        <GamsatBankBoard profile={profile} theme={theme} extraTabs={extraTabs} onReviewUnits={(subject) => navigate(`/review?subject=${encodeURIComponent(subject)}`)} />
+        <GamsatBankBoard profile={profile} theme={theme} extraTabs={SECTION_2_TAB} onReviewUnits={(subject) => navigate(`/review?subject=${encodeURIComponent(subject)}`)} />
       )}
     </div>
   )

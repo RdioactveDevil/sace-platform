@@ -4,6 +4,7 @@ import { CLAUDE_MODEL, CLAUDE_THINKING } from "../lib/anthropic-model";
 import { logger } from "../lib/logger";
 import { getSupabaseService, loadWritingAttemptForViewer } from "../lib/writing-auth";
 import { requireUser } from "../lib/auth";
+import { pickTheme } from "../lib/writing-themes";
 import { blockAwaitingParent, loadStudentContext } from "../lib/parent-consent";
 
 const router = Router();
@@ -212,6 +213,16 @@ router.post("/writing/prompt", async (req, res) => {
     return;
   }
 
+  // GAMSAT: a reviewed theme from the bank when there is one.
+  if (isGamsat(essayType)) {
+    try {
+      const picked = await pickTheme(caller.admin, essayType === "gamsat_reflective" ? "B" : "A", caller.userId);
+      if (picked) { res.json({ prompt: picked.prompt, reviewed: true, themeId: picked.id }); return; }
+    } catch (err) {
+      logger.warn({ err }, "Theme bank unavailable; generating a practice theme");
+    }
+  }
+
   const yearRange = YEAR_RANGES[subject] || "secondary school";
   let rawText: string;
 
@@ -280,7 +291,8 @@ router.post("/writing/prompt", async (req, res) => {
     }
   }
 
-  res.json({ prompt: parsed.prompt, imageUrl });
+  // A generated GAMSAT theme hasn't been reviewed: its quotations may not be genuine.
+  res.json({ prompt: parsed.prompt, imageUrl, ...(isGamsat(essayType) ? { reviewed: false } : {}) });
 });
 
 // POST /api/writing/feedback

@@ -13,6 +13,9 @@ import { searchQuestions, transcribeQuestionImage, editQuestion, deleteQuestion 
 import { ui, btn, note } from '../lib/adminUi'
 import GamsatBankBoard from './GamsatBankBoard'
 import GamsatUnitReview from './GamsatUnitReview'
+import ThemeReview from './ThemeReview'
+
+const SECTION_2_TAB = [{ id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> }]
 
 const FONT_B = "'Plus Jakarta Sans', sans-serif"
 const PAGE = 50
@@ -66,7 +69,7 @@ export default function AdminQuestionsScreen({ profile, tab, onReviewChange, the
         <GamsatUnitReview subject={reviewing} theme={theme} />
       </div>
     )
-    return <GamsatBankBoard profile={profile} theme={theme} onReviewUnits={(subject) => navigate(`/admin/questions?tab=gamsat&review=${encodeURIComponent(subject)}`)} />
+    return <GamsatBankBoard profile={profile} theme={theme} extraTabs={SECTION_2_TAB} onReviewUnits={(subject) => navigate(`/admin/questions?tab=gamsat&review=${encodeURIComponent(subject)}`)} />
   }
   if (tab === 'preview') return <AdminQuestionPreviewTab key={params.get('id') || ''} initialId={params.get('id')} theme={theme} />
   return <QuestionBank onOpen={(id) => navigate(`/admin/questions?tab=preview&id=${encodeURIComponent(id)}`)} />

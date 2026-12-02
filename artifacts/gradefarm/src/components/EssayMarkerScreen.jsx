@@ -42,6 +42,8 @@ export default function EssayMarkerScreen({ theme = 'dark', onExit }) {
   const t = THEMES[theme]
   const [typeId, setTypeId] = useState('persuasive')
   const [prompt, setPrompt] = useState('')
+  // false when a GAMSAT theme was generated rather than drawn from the reviewed bank.
+  const [promptReviewed, setPromptReviewed] = useState(true)
   const [loadingPrompt, setLoadingPrompt] = useState(false)
   const [essay, setEssay] = useState('')
   const [marking, setMarking] = useState(false)
@@ -80,6 +82,7 @@ export default function EssayMarkerScreen({ theme = 'dark', onExit }) {
       const data = await res.json()
       if (!res.ok || !data.prompt) throw new Error(data.detail || data.error || 'Could not generate a prompt')
       setPrompt(data.prompt)
+      setPromptReviewed(data.reviewed !== false)
     } catch (e) {
       setError(e.message || 'Failed to generate a prompt')
     }
@@ -144,6 +147,9 @@ export default function EssayMarkerScreen({ theme = 'dark', onExit }) {
               {loadingPrompt ? 'Generating…' : prompt ? <><RefreshCw size={14} aria-hidden="true" />New prompt</> : <><PenLine size={14} aria-hidden="true" />Generate prompt</>}
             </button>
           </div>
+          {prompt && !promptReviewed && (
+            <div style={{ fontSize: 12, color: t.textMuted, marginBottom: 8 }}>Practice theme, not reviewed: its quotations haven't been checked.</div>
+          )}
           {prompt && <div style={{ fontSize: 14, color: t.text, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{prompt}</div>}
         </div>
 
