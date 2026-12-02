@@ -149,3 +149,83 @@ test("a single question can be approved straight into a mock", async () => {
   assert.equal(w.tables.questions.length, 0);
   assert.equal(w.tables.draft_questions.find((d) => d.id === "solo")!.published_to, "mB");
 });
+
+import { paperReady, orderItems, publishPaper, mockItemStats } from "../src/lib/mock-papers.ts";
+
+const fullFill = () => ({ s1: { ...MOCK_BLUEPRINT.s1 }, s3: { ...MOCK_BLUEPRINT.s3 }, bands: { easy: 0, medium: 0, hard: 0 }, themes: { A: true, B: true } });
+
+test("a paper publishes only when both sections are exactly full and both themes are set", () => {
+  assert.deepEqual(paperReady(fullFill(), MOCK_BLUEPRINT), { ok: true, reasons: [] });
+  const f = fullFill();
+  f.s1.Poetry = 4; f.s1.Prose = 22; // still 62, but Poetry is 3 short
+  f.themes.B = false;
+  const r = paperReady(f, MOCK_BLUEPRINT);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.reasons, ["Poetry has 4 (needs 5–9)", "Prose has 22 (needs 17–21)", "No Task B theme yet"]);
+  const g = fullFill();
+  g.s1.Prose = 17; g.s3.Biology = 31;
+  assert.deepEqual(paperReady(g, MOCK_BLUEPRINT).reasons, ["Section 1 has 60 of 62 questions", "Section 3 has 76 of 75 questions"]);
+});
+
+test("item order is stable, keeps units whole and spreads topics", () => {
+  const units = [
+    { key: "u1", section: "s1", topic: "Prose", questionIds: ["a", "b", "c"] },
+    { key: "u2", section: "s1", topic: "Prose", questionIds: ["d", "e"] },
+    { key: "u3", section: "s1", topic: "Poetry", questionIds: ["f"] },
+    { key: "u4", section: "s1", topic: "Poetry", questionIds: ["g", "h"] },
+    { key: "u5", section: "s1", topic: "Arguments", questionIds: ["i"] },
+    { key: "u6", section: "s3", topic: "Biology", questionIds: ["x", "y"] },
+  ] as const;
+  const one = orderItems(units as never, "mA"), two = orderItems(units as never, "mA");
+  assert.deepEqual(one, two);
+  assert.deepEqual(one.s3, ["x", "y"]);
+  assert.equal(one.s1.length, 9);
+  // Units stay whole: each unit's ids are next to each other, in order.
+  for (const u of units.filter((u) => u.section === "s1")) {
+    const at = one.s1.indexOf(u.questionIds[0]);
+    assert.deepEqual(one.s1.slice(at, at + u.questionIds.length), [...u.questionIds]);
+  }
+  // No two neighbouring units share a topic (possible here).
+  const topicOf = (id: string) => units.find((u) => (u.questionIds as readonly string[]).includes(id))!.topic;
+  const unitStarts = units.filter((u) => u.section === "s1").map((u) => [one.s1.indexOf(u.questionIds[0]), u.topic] as const).sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < unitStarts.length; i++) assert.notEqual(unitStarts[i][1], unitStarts[i - 1][1], `units ${i - 1} and ${i} share ${topicOf(one.s1[unitStarts[i][0]])}`);
+});
+
+test("a live paper takes no more content", async () => {
+  const w = mockWorld();
+  w.tables.mock_papers[0].status = "live";
+  const r = await publishUnit(fakeSupabase(w), "p1", "rev", "mA");
+  assert.equal(r.status, 409);
+  assert.match(String(r.body.error), /already published/);
+});
+
+test("publishing a ready paper fixes its order", async () => {
+  const w = mockWorld();
+  w.tables.mock_papers[0].theme_a_id = "ta"; w.tables.mock_papers[0].theme_b_id = "tb";
+  let n = 0;
+  for (const [sec, topics] of Object.entries(MOCK_BLUEPRINT) as Array<["s1" | "s3", Record<string, number>]>) {
+    for (const [topic, count] of Object.entries(topics)) for (let i = 0; i < count; i++) w.tables.mock_questions.push({ id: `q${n++}`, paper_id: "mA", section: sec, topic, set_position: 1, mock_passage_id: null, question: "q", options: [], answer_index: 0, difficulty: 3 });
+  }
+  assert.equal((await publishPaper(fakeSupabase(w), { isAdmin: false }, "mA")).status, 403);
+  const r = await publishPaper(fakeSupabase(w), { isAdmin: true }, "mA");
+  assert.equal(r.status, 200);
+  const paper = w.tables.mock_papers[0];
+  assert.equal(paper.status, "live");
+  assert.equal((paper.item_order as { s1: string[] }).s1.length, 62);
+  assert.equal((paper.item_order as { s3: string[] }).s3.length, 75);
+  assert.equal((await publishPaper(fakeSupabase(w), { isAdmin: true }, "mB")).status, 409);
+});
+
+test("item stats come from finished first attempts of non-staff only", async () => {
+  const w = mockWorld();
+  w.tables.mock_questions.push({ id: "q1", paper_id: "mA", section: "s1", topic: "Prose", answer_index: 2, question: "q", options: [] });
+  w.tables.profiles = [{ id: "u1" }, { id: "u2" }, { id: "staff", is_gamsat_reviewer: true }];
+  w.tables.mock_attempts = [
+    { id: "a1", user_id: "u1", paper_id: "mA", sitting: "reasoning", first_attempt: true, finished_at: "x", answers: { q1: { choice: 2 } } },
+    { id: "a2", user_id: "u2", paper_id: "mA", sitting: "reasoning", first_attempt: true, finished_at: "x", answers: { q1: { choice: 0 } } },
+    { id: "a3", user_id: "u2", paper_id: "mA", sitting: "reasoning", first_attempt: false, finished_at: "x", answers: { q1: { choice: 2 } } },
+    { id: "a4", user_id: "staff", paper_id: "mA", sitting: "reasoning", first_attempt: true, finished_at: "x", answers: { q1: { choice: 2 } } },
+  ];
+  const s = await mockItemStats(fakeSupabase(w), "mA");
+  assert.deepEqual(s.q1, { attempts: 2, correct: 1, p: 0.5, tooEasy: false });
+});

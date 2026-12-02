@@ -140,3 +140,123 @@ export async function createMock(db: SupabaseClient, caller: { isAdmin: boolean 
   if (error) return { status: 500, body: { error: error.message } };
   return { status: 200, body: data as Obj };
 }
+
+type Result = { status: number; body: Record<string, unknown> };
+
+/** Whether a paper can be published, with the reasons it can't (sections exactly full, topics within ±2, both themes). */
+export function paperReady(fill: MockFill, blueprint: Blueprint): { ok: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  const labels: Record<Section, string> = { s1: "Section 1", s3: "Section 3" };
+  const topicReasons: string[] = [];
+  for (const sec of ["s1", "s3"] as Section[]) {
+    const want = Object.values(blueprint[sec]).reduce((a, b) => a + b, 0);
+    const has = Object.values(fill[sec]).reduce((a, b) => a + b, 0);
+    if (has !== want) reasons.push(`${labels[sec]} has ${has} of ${want} questions`);
+    const topics = new Set([...Object.keys(blueprint[sec]), ...Object.keys(fill[sec])]);
+    for (const t of topics) {
+      const n = fill[sec][t] || 0, w = blueprint[sec][t] ?? 0;
+      if (Math.abs(n - w) > BLUEPRINT_SLACK) topicReasons.push(`${t} has ${n} (needs ${Math.max(0, w - BLUEPRINT_SLACK)}–${w + BLUEPRINT_SLACK})`);
+    }
+  }
+  reasons.push(...topicReasons.sort());
+  if (!fill.themes.A) reasons.push("No Task A theme yet");
+  if (!fill.themes.B) reasons.push("No Task B theme yet");
+  return { ok: reasons.length === 0, reasons };
+}
+
+/** A small seeded random generator (mulberry32 over a string hash), so a paper's order is stable. */
+function seeded(seed: string): () => number {
+  let h = 1779033703 ^ seed.length;
+  for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = (h << 13) | (h >>> 19); }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffled<T>(list: T[], rand: () => number): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+
+export type MockUnit = { key: string; section: Section; topic: string; questionIds: string[] };
+
+/**
+ * The fixed order of a paper's questions per section: units kept whole, topics
+ * spread out (the topic with the most units left goes next, never the same
+ * topic twice running when another is left), stable for a given seed.
+ */
+export function orderItems(units: MockUnit[], seed: string): { s1: string[]; s3: string[] } {
+  const rand = seeded(seed);
+  const out = { s1: [] as string[], s3: [] as string[] };
+  for (const sec of ["s1", "s3"] as Section[]) {
+    const byTopic = new Map<string, MockUnit[]>();
+    for (const u of shuffled(units.filter((u) => u.section === sec), rand)) {
+      if (!byTopic.has(u.topic)) byTopic.set(u.topic, []);
+      byTopic.get(u.topic)!.push(u);
+    }
+    const topics = shuffled([...byTopic.keys()], rand);
+    let last = "";
+    for (;;) {
+      const open = topics.filter((t) => byTopic.get(t)!.length);
+      if (!open.length) break;
+      const choices = open.filter((t) => t !== last);
+      const pool = choices.length ? choices : open;
+      const next = pool.reduce((best, t) => (byTopic.get(t)!.length > byTopic.get(best)!.length ? t : best), pool[0]);
+      out[sec].push(...byTopic.get(next)!.shift()!.questionIds);
+      last = next;
+    }
+  }
+  return out;
+}
+
+/** Publish a ready draft paper: fix its order and make it live (admins only). */
+export async function publishPaper(db: SupabaseClient, caller: { isAdmin: boolean }, paperId: string): Promise<Result> {
+  if (!caller.isAdmin) return { status: 403, body: { error: "Only admins publish mock papers" } };
+  const { data: p } = await db.from("mock_papers").select("*").eq("id", paperId).maybeSingle();
+  const paper = p as Obj | null;
+  if (!paper) return { status: 404, body: { error: "Mock paper not found" } };
+  if (paper.status !== "draft") return { status: 409, body: { error: "This mock is already published" } };
+  const version = Number(paper.fill_version) || 0;
+  const ready = paperReady(await mockFill(db, paperId), (paper.blueprint as Blueprint) || MOCK_BLUEPRINT);
+  if (!ready.ok) return { status: 409, body: { error: "This mock isn't ready yet", reasons: ready.reasons } };
+  const { data: qs } = await db.from("mock_questions").select("id, section, topic, mock_passage_id, set_position").eq("paper_id", paperId);
+  const units = new Map<string, MockUnit & { pos: Map<string, number> }>();
+  for (const q of (qs || []) as Obj[]) {
+    const key = String(q.mock_passage_id || q.id);
+    if (!units.has(key)) units.set(key, { key, section: q.section === "s3" ? "s3" : "s1", topic: String(q.topic || ""), questionIds: [], pos: new Map() });
+    const u = units.get(key)!;
+    u.questionIds.push(String(q.id));
+    u.pos.set(String(q.id), Number(q.set_position) || 0);
+  }
+  for (const u of units.values()) u.questionIds.sort((a, b) => u.pos.get(a)! - u.pos.get(b)!);
+  const item_order = orderItems([...units.values()], paperId);
+  // The version check stops a unit being added while the paper is being published.
+  const { data: done } = await db.from("mock_papers").update({ item_order, status: "live", published_at: new Date().toISOString(), fill_version: version + 1 })
+    .eq("id", paperId).eq("fill_version", version).select("id");
+  if (!done || !(done as Obj[]).length) return { status: 409, body: { error: "The mock changed while publishing. Try again." } };
+  return { status: 200, body: { status: "live", item_order } };
+}
+
+/** Each question's share answered correctly by the paper's cohort; items over 90% (from 10 attempts) are flagged too easy. */
+export async function mockItemStats(db: SupabaseClient, paperId: string): Promise<Record<string, { attempts: number; correct: number; p: number; tooEasy: boolean }>> {
+  const { cohortAttempts } = await import("./mock-cohort");
+  const attempts = await cohortAttempts(db, paperId, "reasoning");
+  const { data: qs } = await db.from("mock_questions").select("id, answer_index").eq("paper_id", paperId);
+  const out: Record<string, { attempts: number; correct: number; p: number; tooEasy: boolean }> = {};
+  for (const q of (qs || []) as Obj[]) {
+    const id = String(q.id);
+    let n = 0, c = 0;
+    for (const a of attempts) {
+      const ans = ((a.answers as Obj) || {})[id] as { choice?: number | null } | undefined;
+      n++;
+      if (ans && ans.choice === q.answer_index) c++;
+    }
+    const p = n ? c / n : 0;
+    out[id] = { attempts: n, correct: c, p, tooEasy: n >= 10 && p > 0.9 };
+  }
+  return out;
+}

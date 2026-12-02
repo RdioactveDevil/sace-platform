@@ -7,7 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
-import { listMocks, createMock } from "../lib/mock-papers";
+import { listMocks, createMock, publishPaper, mockItemStats } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -112,6 +112,38 @@ router.post("/admin/mocks", async (req, res) => {
     logger.error({ err }, "[gamsat-bank] create mock failed");
     res.status(500).json({ error: (err as Error).message });
   }
+});
+
+// POST /api/admin/mocks/:id/publish — admins only; 409 with reasons when not ready.
+router.post("/admin/mocks/:id/publish", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await publishPaper(getServiceClient(), caller, req.params.id);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] publish mock failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks/:id/stats — per-question share correct among the cohort.
+router.get("/admin/mocks/:id/stats", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ items: await mockItemStats(getServiceClient(), req.params.id) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] mock stats failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks/questions/:id/void — admins only (re-scoring arrives with mock scoring).
+router.post("/admin/mocks/questions/:id/void", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  if (!caller.isAdmin) { res.status(403).json({ error: "Only admins void questions" }); return; }
+  res.status(501).json({ error: "Voiding arrives with mock scoring" });
 });
 
 export default router;
