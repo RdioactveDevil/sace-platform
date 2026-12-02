@@ -39,20 +39,10 @@ export function fixSummary(entry) {
   return String(entry?.kind || '')
 }
 
-/** The seeding progress line for the admin's "Seed GAMSAT practice" control. */
-export function seedLine(r) {
-  if (r?.done) return 'Every topic has 30 live sets'
-  return `${r.topic}: ${r.liveSets} of ${r.target} sets${r.busy ? ' (another run is writing for this topic)' : ''}`
-}
-
-/** The seed loop's memory: a topic that adds no sets twice in a row, or errors, is skipped for the rest of the run. */
-export function seedProgress(state, r) {
-  const skip = [...(state?.skip || [])]
-  const last = { ...(state?.last || {}) }
-  if (r?.error) { if (r.topic && !skip.includes(r.topic)) skip.push(r.topic); return { skip, last } }
-  if (r?.topic && !r.busy) {
-    if (last[r.topic] === r.liveSets && !skip.includes(r.topic)) skip.push(r.topic)
-    last[r.topic] = r.liveSets
-  }
-  return { skip, last }
+/** The server-run seed job in words (the tab only shows it; the server does the seeding). */
+export function seedJobLine(job) {
+  if (!job) return ''
+  if (job.active && job.stalled) return `Seeding has stalled. ${job.note || ''}. Resume to carry on.`.replace('. .', '.')
+  if (job.active) return `Seeding on the server. ${job.note || 'Starting'}`
+  return job.note || ''
 }

@@ -55,7 +55,8 @@ export function nextWaitStep(phase, result, opts = {}) {
   const got = (result?.questions || []).length > 0
   if (phase === 'request') {
     if (result?.status === 'done' && got) return { action: 'deliver' }
-    if (result?.status === 'busy') return { action: 'poll' }
+    // Busy (another run is writing) or lost (the connection dropped, but the run carries on on the server): wait for its sets.
+    if (result?.status === 'busy' || result?.status === 'lost') return { action: 'poll' }
     return { action: 'checkSince', then: result?.status === 'capped' ? 'capped' : 'failed' }
   }
   if (phase === 'poll') {
@@ -75,9 +76,17 @@ async function api(method, path, body) {
   return data
 }
 
-/** Ask the server to write a couple of sets for a GAMSAT subtopic: { status, questions? }. Never throws. */
+/**
+ * Ask the server to write a couple of sets for a GAMSAT subtopic: { status, questions? }. Never throws.
+ * A dropped connection ('lost') is not a failure: the run carries on on the server.
+ */
 export async function requestTopUp(subject, topicCode, reason) {
-  try { return await api('POST', '/api/gamsat/topup', { subject, topicCode, reason }) } catch { return { status: 'failed' } }
+  let res
+  try {
+    res = await fetch('/api/gamsat/topup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subject, topicCode, reason }) })
+  } catch { return { status: 'lost' } }
+  const data = await res.json().catch(() => ({}))
+  return res.ok ? data : { status: 'failed' }
 }
 
 /** Whether a run is going for the subtopic, and the questions that went live since `since`. */

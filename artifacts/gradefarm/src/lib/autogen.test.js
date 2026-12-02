@@ -61,3 +61,13 @@ test('only questions the session lacks are new', async () => {
   const { unseenRows } = await import('./autogen.js')
   assert.deepEqual(unseenRows([{ id: 'a' }, { id: 'b' }], [{ id: 'a' }]).map(q => q.id), ['b'])
 })
+
+test('a top-up whose connection dropped keeps checking for its sets', async () => {
+  const { nextWaitStep, requestTopUp } = await import('./autogen.js')
+  assert.deepEqual(nextWaitStep('request', { status: 'lost' }), { action: 'poll' })
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => { throw new TypeError('Load failed') }
+  try { assert.deepEqual(await requestTopUp('GAMSAT Section 1', 'T1.1', 'exhausted'), { status: 'lost' }) } finally { globalThis.fetch = realFetch }
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'nope' }), { status: 500 })
+  try { assert.deepEqual(await requestTopUp('GAMSAT Section 1', 'T1.1', 'exhausted'), { status: 'failed' }) } finally { globalThis.fetch = realFetch }
+})

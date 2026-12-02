@@ -3,9 +3,11 @@
 // seeding of the practice banks.
 
 import { Router } from "express";
-import { requireUser } from "../lib/auth";
+import { waitUntil } from "@vercel/functions";
+import { requireUser, getServiceClient } from "../lib/auth";
 import { logger } from "../lib/logger";
-import { topUp, topUpStatus, seedStep } from "../lib/gamsat-autogen";
+import { topUp, topUpStatus } from "../lib/gamsat-autogen";
+import { startSeedJob, stopSeedJob, seedJobStatus, seedChainStep, continueSeedJob, handOn } from "../lib/gamsat-seed-jobs";
 
 const router = Router();
 
@@ -36,16 +38,60 @@ router.get("/gamsat/topup/status", async (req, res) => {
   }
 });
 
-// POST /api/admin/gamsat/seed { curriculumId } — admins only; one batch per call.
+// Seeding runs on the server: start or stop a subject's job, read its status,
+// and the chain's own "continue" call (made by the server, authorised with the
+// service key). Each step runs one batch and hands on to the next, so the
+// admin's browser tab can be closed.
+
+// POST /api/admin/gamsat/seed { curriculumId, action: "start" | "stop" } — admins only.
 router.post("/admin/gamsat/seed", async (req, res) => {
   const caller = await requireUser(req, res);
   if (!caller) return;
   try {
-    const r = await seedStep(caller.admin, caller, req.body, Date.now());
-    res.status(r.status).json(r.body);
+    if (req.body?.action === "stop") {
+      const r = await stopSeedJob(caller.admin, caller, req.body);
+      res.status(r.status).json(r.body);
+      return;
+    }
+    const r = await startSeedJob(caller.admin, caller, req.body, Date.now());
+    res.status(r.status).json({ started: r.body.started, error: r.body.error });
+    if (r.status === 200) {
+      const curriculumId = String(req.body?.curriculumId);
+      waitUntil(seedChainStep(caller.admin, curriculumId, String(r.body.token), Date.now(), { next: handOn(curriculumId) })
+        .catch((err) => logger.error({ err: (err as Error).message }, "[gamsat-autogen] seed step failed")));
+    }
   } catch (err) {
     logger.error({ err }, "[gamsat-autogen] seed failed");
+    if (!res.headersSent) res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/gamsat/seed?curriculumId= — where seeding stands (admins only).
+router.get("/admin/gamsat/seed", async (req, res) => {
+  const caller = await requireUser(req, res);
+  if (!caller) return;
+  try {
+    const r = await seedJobStatus(caller.admin, caller, String(req.query.curriculumId || ""), Date.now());
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-autogen] seed status failed");
     res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/seed/continue { curriculumId, token } — the chain's next step. The job's
+// token (random, kept on the server, replaced on every start) is the only pass; no key is sent.
+router.post("/admin/gamsat/seed/continue", async (req, res) => {
+  try {
+    const db = getServiceClient();
+    if (!(await continueSeedJob(db, req.body))) { res.status(403).json({ error: "Not a running seed job" }); return; }
+    const curriculumId = String(req.body.curriculumId);
+    res.status(202).json({ accepted: true });
+    waitUntil(seedChainStep(db, curriculumId, String(req.body.token), Date.now(), { next: handOn(curriculumId) })
+      .catch((err) => logger.error({ err: (err as Error).message }, "[gamsat-autogen] seed step failed")));
+  } catch (err) {
+    logger.error({ err }, "[gamsat-autogen] seed continue failed");
+    if (!res.headersSent) res.status(500).json({ error: "Seed step failed" });
   }
 });
 

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { adminApiGet, adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
-import { gateSummary, fixSummary, seedLine, seedProgress } from '../lib/spotCheck'
+import { gateSummary, fixSummary, seedJobLine } from '../lib/spotCheck'
 import { ui, btn, note, chip, FONT_B } from '../lib/adminUi'
 import PassageView from './PassageView'
 import MathText from './MathText'
@@ -92,40 +92,35 @@ function SetCard({ set, onChanged }) {
   )
 }
 
-function SeedControl({ curriculumId, subject }) {
-  const [line, setLine] = useState('')
-  const [running, setRunning] = useState(false)
-  const stopRef = useRef(false)
-  const seed = async () => {
-    if (!(await confirmDialog(`Write sets for ${subject} until each topic has 30 live sets? They go live as auto-checked and appear here for spot-checks.`, { title: 'Seed GAMSAT practice?', confirm: 'Start' }))) return
-    stopRef.current = false; setRunning(true)
-    // A topic that adds nothing twice in a row, or errors, is passed over so the rest still get seeded.
-    let state = { skip: [], last: {} }
-    let busy = 0, errors = 0
-    while (!stopRef.current) {
-      try {
-        const r = await adminApiPost('/api/admin/gamsat/seed', { curriculumId, skip: state.skip })
-        errors = 0
-        if (r.done) { setLine(state.skip.length ? `Done, except ${state.skip.join(', ')} (no new sets there this time)` : seedLine(r)); break }
-        setLine(seedLine(r))
-        busy = r.busy ? busy + 1 : 0
-        if (busy >= 3) { state = { ...state, skip: [...state.skip, r.topic] }; busy = 0; continue }
-        state = seedProgress(state, r)
-      } catch (e) {
-        // Each run stops itself inside the time limit, so an error is unusual: stop after two in a row.
-        errors++
-        setLine(`A batch failed (${e.message})${errors >= 2 ? '. Stopped' : '. Trying again'}`)
-        if (errors >= 2) break
-      }
-    }
-    setRunning(false)
+// Seeding runs on the server: Start or Stop it here, and the tab shows its
+// progress (checked every 15 s). The tab can be closed; seeding carries on.
+function SeedControl({ curriculumId, subject, onProgress }) {
+  const [job, setJob] = useState(null)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(async () => {
+    if (!curriculumId) return
+    try { setJob(await adminApiGet(`/api/admin/gamsat/seed?curriculumId=${encodeURIComponent(curriculumId)}`)) } catch (e) { setMsg(e.message) }
+  }, [curriculumId])
+  useEffect(() => {
+    load()
+    const id = setInterval(() => { load(); onProgress?.() }, 15_000)
+    return () => clearInterval(id)
+  }, [load, onProgress])
+  const start = async () => {
+    if (!(await confirmDialog(`Seed ${subject} until each topic has 30 live sets? It runs on the server, so you can close this tab. Sets go live as auto-checked and appear here for spot-checks.`, { title: 'Seed GAMSAT practice?', confirm: 'Start' }))) return
+    try { await adminApiPost('/api/admin/gamsat/seed', { curriculumId, action: 'start' }); setMsg(''); load() } catch (e) { setMsg(e.message) }
   }
+  const stop = async () => {
+    try { await adminApiPost('/api/admin/gamsat/seed', { curriculumId, action: 'stop' }); load() } catch (e) { setMsg(e.message) }
+  }
+  const running = job?.active && !job?.stalled
   return (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '8px 0 14px' }}>
       {running
-        ? <button type="button" style={btn('secondary')} onClick={() => { stopRef.current = true }}>Stop seeding</button>
-        : <button type="button" style={btn('secondary', !curriculumId)} disabled={!curriculumId} onClick={seed}>Seed GAMSAT practice</button>}
-      {line && <span role="status" style={ui.hint}>{line}</span>}
+        ? <button type="button" style={btn('secondary')} onClick={stop}>Stop seeding</button>
+        : <button type="button" style={btn('secondary', !curriculumId)} disabled={!curriculumId} onClick={start}>{job?.stalled ? 'Resume seeding' : 'Seed GAMSAT practice'}</button>}
+      {seedJobLine(job) && <span role="status" style={ui.hint}>{seedJobLine(job)}</span>}
+      {msg && <span role="alert" style={{ ...ui.hint, color: 'var(--t-danger)' }}>{msg}</span>}
     </div>
   )
 }
@@ -145,7 +140,7 @@ export default function SpotCheck({ profile }) {
       <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
         {SUBJECTS.map(s => <button key={s} type="button" style={chip(s === subject)} aria-pressed={s === subject} onClick={() => setSubject(s)}>{s}{s === subject && data ? ` (${data.count})` : ''}</button>)}
       </div>
-      {profile?.is_admin && <SeedControl curriculumId={data?.curriculumId} subject={subject} />}
+      {profile?.is_admin && <SeedControl curriculumId={data?.curriculumId} subject={subject} onProgress={load} />}
       {error && <div role="alert" style={note('danger')}>{error}</div>}
       {!data && !error && <div style={ui.hint}>Loading…</div>}
       {data && !sets.length && <div style={ui.empty}>Nothing to spot-check in {subject}.</div>}
