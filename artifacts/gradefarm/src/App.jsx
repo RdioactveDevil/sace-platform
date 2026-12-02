@@ -18,7 +18,7 @@ import { getLevel, getLevelProgress, rankAccuracy, RANKS } from './lib/engine'
 import { Sun, Moon, Lock, Radio, Video, ClipboardList, Check, ChevronsUpDown, Ellipsis, LogOut, UserRound, IdCard, CreditCard, ChevronLeft, ChevronRight, ChevronDown, SquareCheck, MessageSquareText, NotebookPen } from 'lucide-react'
 import RankIcon from './components/RankIcon'
 import UpgradeSheet, { prefetchUpgrade } from './components/UpgradeSheet'
-import { curriculumToSubjectTile, findTileForSubjectString, formatSubjectLabel, subjectHasFeature, writingSubjectFor, subjectAccess, yearFromStage } from './lib/subjects'
+import { curriculumToSubjectTile, findTileForSubjectString, formatSubjectLabel, subjectHasFeature, writingSubjectFor, subjectAccess, keepSavedSubject, yearFromStage } from './lib/subjects'
 import { compareSubjects } from './lib/subjectFilter'
 import { signupAsParent, forgetParentSignup } from './lib/oauth'
 import { getTopicConfigForSubject } from './lib/topicConfig'
@@ -1447,6 +1447,9 @@ function AppInner() {
   const [quizFormat, setQuizFormat] = useState('mixed')
   const quizQuestions = useMemo(() => filterByFormat(questions, quizFormat), [questions, quizFormat])
   const [quizFinished, setQuizFinished] = useState(false)
+  // A quiz lives only in memory: one opened after a reload (or a tab the browser
+  // discarded) has no subject, topics or questions, so /quiz sends it to Practice.
+  const [quizStarted, setQuizStarted] = useState(false)
   const [quizSessionTip, setQuizSessionTip] = useState('')
   const [quizSessionTipLoading, setQuizSessionTipLoading] = useState(false)
   const [lastSessionAt, setLastSessionAt] = useState(null)
@@ -1507,9 +1510,9 @@ function AppInner() {
         if (prof) getSubscriptions(user.id).then(subs => {
           setSubscriptions(subs)
           setSubscriptionsLoaded(true)
-          // Evict a persisted subject the user is no longer subscribed to.
+          // Evict a persisted subject the user no longer has access to (tutors and admins have every subject).
           const stored = (() => { try { return JSON.parse(localStorage.getItem('gf-subject')) } catch { return null } })()
-          if (stored && subs.length > 0 && !subs.some(s => s.subject_name === stored.name && s.stage === stored.stage)) {
+          if (!keepSavedSubject(stored, subs, !!(prof.is_admin || prof.is_tutor))) {
             localStorage.removeItem('gf-subject')
             setSelectedSubject(null)
           }
@@ -1792,6 +1795,7 @@ function AppInner() {
       setQuizQuestionLimit(0)
       setQuizFormat('mixed')
       resetQuizSession()
+      setQuizStarted(true)
       navigate('/quiz')
     },
   }
@@ -2164,6 +2168,8 @@ function AppInner() {
           ? <Navigate to="/home" replace />
           : !profile.onboarding_completed
             ? <Navigate to={onboardingDest} replace />
+          : !quizStarted || !selectedSubject
+            ? <Navigate to="/question-bank" replace />
           : subjectLocked
             ? <LockedSubjectScreen subject={selectedSubject} onChangeSubject={shellProps.onChangeSubject} theme={theme} />
           : <AppShell {...shellProps} focus>
@@ -2391,6 +2397,7 @@ function AppInner() {
             setQuizFinished(false)
             setQuizSessionTip('')
             setQuizSessionTipLoading(false)
+            setQuizStarted(true)
             navigate('/quiz')
           }} quizSubtopics={quizSubtopics} setQuizSubtopics={setQuizSubtopics} />
       } />

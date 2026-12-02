@@ -314,6 +314,17 @@ export function subjectAccess(subscriptions, subject, fullAccess = false) {
   return rows.length ? 'free' : 'none'
 }
 
+/**
+ * Whether the subject saved on this device stays selected once the user's
+ * subscriptions load: dropped only when they have no access to it at all
+ * (tutors and admins have every subject). With no subscriptions loaded there
+ * is nothing to judge by, so it stays.
+ */
+export function keepSavedSubject(saved, subscriptions, fullAccess = false) {
+  if (!saved || !(subscriptions || []).length) return true
+  return subjectAccess(subscriptions, saved, fullAccess) !== 'none'
+}
+
 /** The school year a subject's stage is for: "Year 6" → 6, SACE "Stage 1" → 11, "Stage 2" → 12. */
 export function yearFromStage(stage) {
   const year = /year\s*(\d{1,2})/i.exec(stage || '')
