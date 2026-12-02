@@ -5,7 +5,7 @@
 import { Router } from "express";
 import { requireUser } from "../lib/auth";
 import { logger } from "../lib/logger";
-import { gamsatFeedback, setTarget } from "../lib/gamsat-feedback";
+import { gamsatFeedback, setTarget, practiceSet } from "../lib/gamsat-feedback";
 
 const router = Router();
 
@@ -33,6 +33,18 @@ router.put("/gamsat/feedback/target", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "[gamsat-feedback] set target failed");
     res.status(500).json({ error: "Couldn't save your target" });
+  }
+});
+
+// GET /api/gamsat/feedback/practice?skill=<id> — question ids for the caller to practise that skill.
+router.get("/gamsat/feedback/practice", async (req, res) => {
+  const caller = await requireUser(req, res);
+  if (!caller) return;
+  try {
+    res.json(await practiceSet(caller.admin, caller.userId, String(req.query.skill || ""), Date.now()));
+  } catch (err) {
+    logger.error({ err }, "[gamsat-feedback] practice set failed");
+    res.status(500).json({ error: "Couldn't find questions for that skill" });
   }
 });
 

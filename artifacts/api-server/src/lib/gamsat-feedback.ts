@@ -13,6 +13,7 @@ import { estimatedScore, percentile, overallScore, scoreReasoning, COHORT_MIN } 
 import { cohortAttempts } from "./mock-cohort";
 import { sectionOf } from "./mock-papers";
 import { settle, type SittingState } from "./mock-sitting";
+import { GAMSAT_SKILLS } from "./gamsat-skills";
 
 type Obj = Record<string, unknown>;
 type Who = Pick<Caller, "userId" | "isAdmin">;
@@ -247,4 +248,75 @@ export async function setTarget(db: SupabaseClient, caller: Who, body: unknown):
     : await db.from("gamsat_targets").insert({ user_id: caller.userId, ...row });
   if (error) return { status: 500, body: { error: error.message } };
   return { status: 200, body: { target: t } };
+}
+
+const PRACTICE_SET = 10;
+const RECENT_CORRECT_DAYS = 60;
+
+/**
+ * About 10 practice question ids that test one skill: whole units (a passage
+ * set brings all its questions, in order), units the student hasn't answered
+ * first, then units with a wrong latest answer, then units last got right more
+ * than 60 days ago; units all right within 60 days are left out.
+ */
+export async function practiceSet(db: SupabaseClient, userId: string, skill: string, now: number): Promise<{ ids: string[] }> {
+  const section = skillSection(skill);
+  if (!section) return { ids: [] };
+  const { data: curricula } = await db.from("curricula").select("id, name").eq("level_label", "GAMSAT");
+  const curriculumIds = ((curricula || []) as Obj[]).filter((c) => sectionOf(String(c.name)) === section).map((c) => String(c.id));
+  if (!curriculumIds.length) return { ids: [] };
+  const all: Obj[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data } = await db.from("questions").select("id, skills, passage_id, set_position").in("curriculum_id", curriculumIds).range(from, from + PAGE - 1);
+    const page = (data || []) as Obj[];
+    all.push(...page);
+    if (page.length < PAGE) break;
+  }
+  const hidden = new Set<string>();
+  const allIds = all.map((x) => String(x.id));
+  for (let i = 0; i < allIds.length; i += CHUNK) {
+    const { data } = await db.from("curriculum_hidden_questions").select("question_id").in("question_id", allIds.slice(i, i + CHUNK));
+    for (const h of (data || []) as Obj[]) hidden.add(String(h.question_id));
+  }
+  const units = new Map<string, Obj[]>();
+  for (const x of all) {
+    if (hidden.has(String(x.id))) continue;
+    const key = String(x.passage_id || x.id);
+    units.set(key, [...(units.get(key) || []), x]);
+  }
+  const tagged = (x: Obj) => Array.isArray(x.skills) && (x.skills as string[]).includes(skill);
+  const candidates = [...units.entries()].filter(([, qs]) => qs.some(tagged));
+  const candidateIds = candidates.flatMap(([, qs]) => qs.map((x) => String(x.id)));
+  const latest = new Map<string, { correct: boolean; at: number }>();
+  for (let i = 0; i < candidateIds.length; i += CHUNK) {
+    const { data } = await db.from("answer_log").select("question_id, correct, answered_at").eq("user_id", userId).in("question_id", candidateIds.slice(i, i + CHUNK));
+    for (const a of (data || []) as Obj[]) {
+      const at = ms(a.answered_at), id = String(a.question_id);
+      const seen = latest.get(id);
+      if (!seen || at > seen.at) latest.set(id, { correct: !!a.correct, at });
+    }
+  }
+  const ranked: Array<{ key: string; rank: number; taggedCount: number; ids: string[] }> = [];
+  for (const [key, qs] of candidates) {
+    const answers = qs.map((x) => latest.get(String(x.id))).filter((a): a is { correct: boolean; at: number } => !!a);
+    let rank: number;
+    if (!answers.length) rank = 0;
+    else if (answers.some((a) => !a.correct)) rank = 1;
+    else if (answers.some((a) => now - a.at <= RECENT_CORRECT_DAYS * DAY)) continue;
+    else rank = 2;
+    const ordered = [...qs].sort((a, b) => (Number(a.set_position) || 0) - (Number(b.set_position) || 0));
+    ranked.push({ key, rank, taggedCount: qs.filter(tagged).length, ids: ordered.map((x) => String(x.id)) });
+  }
+  ranked.sort((a, b) => a.rank - b.rank || b.taggedCount - a.taggedCount || a.key.localeCompare(b.key));
+  const ids: string[] = [];
+  for (const u of ranked) {
+    if (ids.length >= PRACTICE_SET) break;
+    ids.push(...u.ids);
+  }
+  return { ids };
+}
+
+function skillSection(skill: string): Section | null {
+  for (const sec of ["s1", "s3"] as const) if (GAMSAT_SKILLS[sec].some((s) => s.id === skill)) return sec;
+  return null;
 }
