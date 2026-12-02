@@ -178,6 +178,11 @@ export default function EssayMarkerScreen({ theme = 'dark', onExit }) {
         {feedback && (
           <div style={{ background: t.bgCard, border: `1px solid ${t.border}`, borderRadius: 12, padding: 22, animation: 'ess-in 0.25s ease' }}>
             <style>{`@keyframes ess-in { from { opacity:0; transform: translateY(10px);} to {opacity:1; transform:none;} }`}</style>
+            {typeof feedback.saved === 'boolean' && (
+              <div role="status" style={{ fontSize: 12.5, color: t.textSub, marginBottom: 12 }}>
+                {feedback.saved ? 'Saved to your GAMSAT feedback.' : 'Marked, but not saved.'}
+              </div>
+            )}
             {typeof feedback.overallScore === 'number' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 18 }}>
                 <div style={{ width: 72, height: 72, borderRadius: '50%', flexShrink: 0, background: t.bgCard, border: '3px solid var(--t-accent)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
