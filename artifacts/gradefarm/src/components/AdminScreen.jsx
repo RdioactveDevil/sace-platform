@@ -53,7 +53,7 @@ function SubjectsRouter({ profile, onChange, theme }) {
 const NAV_ITEMS = [...ADMIN_NAV.flatMap(g => g.items), ...ADMIN_UNLISTED]
 
 const TABS = {
-  questions: [['bank', 'Bank'], ['add', 'Add questions'], ['review', 'Review queue'], ['preview', 'Preview']],
+  questions: [['bank', 'Bank'], ['add', 'Add questions'], ['review', 'Review queue'], ['gamsat', 'GAMSAT bank'], ['preview', 'Preview']],
   insights:  [['topics', 'Topics'], ['assignments', 'Assignments']],
 }
 

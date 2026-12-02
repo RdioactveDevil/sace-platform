@@ -11,6 +11,7 @@ import MathText from './MathText'
 import { QuestionPanel } from './AdminQuestionPanel'
 import { searchQuestions, transcribeQuestionImage, editQuestion, deleteQuestion } from '../lib/adminDb'
 import { ui, btn, note } from '../lib/adminUi'
+import GamsatBankBoard from './GamsatBankBoard'
 
 const FONT_B = "'Plus Jakarta Sans', sans-serif"
 const PAGE = 50
@@ -56,6 +57,7 @@ export default function AdminQuestionsScreen({ profile, tab, onReviewChange, the
     )
   }
   if (tab === 'review') return <AdminReviewScreen profile={profile} onChange={onReviewChange} theme={theme} />
+  if (tab === 'gamsat') return <GamsatBankBoard profile={profile} theme={theme} onReviewUnits={() => navigate('/admin/questions?tab=review')} />
   if (tab === 'preview') return <AdminQuestionPreviewTab key={params.get('id') || ''} initialId={params.get('id')} theme={theme} />
   return <QuestionBank onOpen={(id) => navigate(`/admin/questions?tab=preview&id=${encodeURIComponent(id)}`)} />
 }
