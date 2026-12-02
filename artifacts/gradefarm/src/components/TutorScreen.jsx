@@ -72,6 +72,7 @@ import { testSentSummary } from '../lib/newConsultation'
 import { signUpChip } from '../lib/signUp'
 import PresentReport from './PresentReport'
 import { formatWhen } from '../lib/bookingFormat'
+import GamsatFeedback from './GamsatFeedback'
 
 const GOLD   = 'var(--t-accent)'
 const FONT_B = "'Plus Jakarta Sans', sans-serif"
@@ -1161,6 +1162,10 @@ function ProgressTab({ profile, theme, allTutors = false, onOpenReport, initialS
               </div>
             )}
           </div>
+
+          <GamsatFeedback key={selectedStudentId} mode="viewer" studentId={selectedStudentId} hideWhenEmpty
+            studentName={roster.find(r => r.student_id === selectedStudentId)?.profiles?.display_name || ''}
+            frame={{ ...card, padding: 20, marginTop: 16, maxWidth: 'none' }} />
         </>
       )}
 

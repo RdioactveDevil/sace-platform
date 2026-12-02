@@ -53,7 +53,10 @@ test("only the student, their tutors and admins can see the page", async () => {
   assert.equal(((tutor.body.mocks as Obj[])[0].reasoning as Obj).attemptId, undefined, "tutors don't get the results link");
   assert.equal((await gamsatFeedback(db, who(db, "tut2", { isTutor: true }), "A", T)).status, 403);
   assert.equal((await gamsatFeedback(db, who(db, "B"), "A", T)).status, 403);
-  assert.equal((await gamsatFeedback(db, who(db, "adm", { isAdmin: true }), "A", T)).status, 200);
+  const admin = await gamsatFeedback(db, who(db, "adm", { isAdmin: true }), "A", T);
+  assert.equal(admin.status, 200);
+  assert.equal(((admin.body.mocks as Obj[])[0].reasoning as Obj).attemptId, "r1", "admins get attempt ids, for the reset");
+  assert.equal((admin.body.viewer as Obj).isAdmin, true);
 });
 
 test("an open mock section counts nowhere", async () => {

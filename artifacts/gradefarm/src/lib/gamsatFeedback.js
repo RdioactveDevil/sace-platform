@@ -37,3 +37,16 @@ export function gapLabel(overall, target) {
 export function trendGlyph(t) {
   return t === 'up' ? '↑' : t === 'down' ? '↓' : ''
 }
+
+/** Whether an admin viewer gets "Reset first attempt" on a mock line. */
+export function showReset(viewer, line) {
+  return !!viewer?.isAdmin && !!(line?.reasoning?.attemptId || line?.writing?.attemptId)
+}
+
+/** Whether a student has any GAMSAT practice, essays or mocks (tutor and admin panels hide otherwise). */
+export function hasGamsatData(d) {
+  if (!d) return false
+  const e = d.estimates || {}
+  return (e.s1?.answered || 0) + (e.s3?.answered || 0) + (e.s2?.essays || 0) > 0
+    || (d.skills || []).length > 0 || (d.mocks || []).length > 0 || (d.essays || []).length > 0
+}

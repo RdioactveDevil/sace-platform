@@ -29,3 +29,21 @@ test('trend glyphs', () => {
   assert.equal(trendGlyph('down'), '↓')
   assert.equal(trendGlyph(null), '')
 })
+
+test('only admins get a reset button, and only for a line with an attempt', async () => {
+  const { showReset } = await import('./gamsatFeedback.js')
+  assert.equal(showReset({ isAdmin: true }, { reasoning: { attemptId: 'r1' } }), true)
+  assert.equal(showReset({ isAdmin: true }, { writing: { attemptId: 'w1' } }), true)
+  assert.equal(showReset({ isAdmin: false }, { reasoning: { attemptId: 'r1' } }), false)
+  assert.equal(showReset({ isAdmin: true }, { reasoning: { s1: 60 } }), false)
+})
+
+test('a student with no GAMSAT data at all has an empty page', async () => {
+  const { hasGamsatData } = await import('./gamsatFeedback.js')
+  const empty = { estimates: { s1: { score: null, answered: 0 }, s2: { score: null, essays: 0 }, s3: { score: null, answered: 0 }, overall: { score: null } }, skills: [], mocks: [], essays: [] }
+  assert.equal(hasGamsatData(empty), false)
+  assert.equal(hasGamsatData({ ...empty, estimates: { ...empty.estimates, s1: { score: null, answered: 3 } } }), true)
+  assert.equal(hasGamsatData({ ...empty, essays: [{ task: 'A' }] }), true)
+  assert.equal(hasGamsatData({ ...empty, mocks: [{ paperId: 'm' }] }), true)
+  assert.equal(hasGamsatData(null), false)
+})

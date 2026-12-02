@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminApiGet, adminApiPut } from '../lib/adminApi'
-import { estimateTile, gapLabel, trendGlyph } from '../lib/gamsatFeedback'
+import { estimateTile, gapLabel, trendGlyph, hasGamsatData } from '../lib/gamsatFeedback'
 import { ordinal } from '../lib/mockResults'
 import { ui, btn, note, FONT_B } from '../lib/adminUi'
 
@@ -37,7 +37,7 @@ function SkillBar({ s, onPractise, busy }) {
   )
 }
 
-export default function GamsatFeedback({ mode = 'student', studentId = null, studentName = '', onStartSession, children }) {
+export default function GamsatFeedback({ mode = 'student', studentId = null, studentName = '', onStartSession, hideWhenEmpty = false, frame = null, children }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
@@ -51,6 +51,7 @@ export default function GamsatFeedback({ mode = 'student', studentId = null, stu
   }, [studentId])
   useEffect(() => { load() }, [load])
 
+  if (hideWhenEmpty && (!data || !hasGamsatData(data))) return null
   if (error) return <div role="alert" style={note('danger')}>{error}</div>
   if (!data) return <div style={ui.hint}>Loading…</div>
   const own = mode === 'student' && data.viewer?.canEdit
@@ -74,7 +75,7 @@ export default function GamsatFeedback({ mode = 'student', studentId = null, stu
   }
 
   return (
-    <div style={{ fontFamily: FONT_B, maxWidth: 1000 }}>
+    <div style={{ fontFamily: FONT_B, maxWidth: 1000, ...(frame || {}) }}>
       <h2 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 4px', color: 'var(--t-text)' }}>{studentName ? `${studentName}'s GAMSAT feedback` : 'GAMSAT feedback'}</h2>
       <p style={{ ...ui.hint, marginTop: 0 }}>Estimates from practice, mocks and essays over the last 60 days, not official ACER results.</p>
 
@@ -121,7 +122,7 @@ export default function GamsatFeedback({ mode = 'student', studentId = null, stu
                     <td>{fmt(m.writing?.s2)}{m.writing?.percentile != null ? ` (${ordinal(m.writing.percentile)})` : ''}</td>
                     <td>{fmt(m.reasoning?.s3)}{m.reasoning?.s3Percentile != null ? ` (${ordinal(m.reasoning.s3Percentile)})` : ''}</td>
                     <td>{fmt(m.overall?.score)}{m.overall?.percentile != null ? ` (${ordinal(m.overall.percentile)})` : ''}</td>
-                    {children ? <td>{children(m, load)}</td> : null}
+                    {children ? <td>{children(m, load, data.viewer)}</td> : null}
                   </tr>
                 ))}
               </tbody>

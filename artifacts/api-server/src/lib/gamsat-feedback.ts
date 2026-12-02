@@ -90,6 +90,8 @@ const writingDone = (a: Obj, now: number) => !!a.finished_at || settle(a.state a
 export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId: string, now: number): Promise<Result> {
   if (!studentId || !(await canViewStudent(db, caller, studentId))) return { status: 403, body: { error: "You can't see this student's feedback" } };
   const canEdit = caller.userId === studentId;
+  // Attempt ids: the student (for their results links) and admins (for "Reset first attempt"); never tutors.
+  const showIds = canEdit || caller.isAdmin;
   const windowFrom = now - WINDOW_DAYS * DAY;
   const before = now - TREND_OFFSET_DAYS * DAY;
 
@@ -172,7 +174,7 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
     if (firstW) {
       const b = writingBands(firstW);
       s2Score = b.A != null && b.B != null ? (b.A + b.B) / 2 : null;
-      const w: Obj = { s2: s2Score, ...(canEdit ? { attemptId: String(firstW.id) } : {}) };
+      const w: Obj = { s2: s2Score, ...(showIds ? { attemptId: String(firstW.id) } : {}) };
       if (s2Score != null) {
         const cohort = (await cohortAttempts(db, pid, "writing")).map(writingBands).filter((b2) => b2.A != null && b2.B != null).map((b2) => ((b2.A as number) + (b2.B as number)) / 2);
         if (cohort.length >= COHORT_MIN) w.percentile = percentile(s2Score, cohort);
@@ -181,7 +183,7 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
     }
     if (firstR) {
       const { s1: r1, s3: r3 } = firstR.secs;
-      line.reasoning = { s1: r1?.score ?? null, s3: r3?.score ?? null, ...(r1?.percentile != null ? { s1Percentile: r1.percentile } : {}), ...(r3?.percentile != null ? { s3Percentile: r3.percentile } : {}), ...(canEdit ? { attemptId: String(firstR.a.id) } : {}) };
+      line.reasoning = { s1: r1?.score ?? null, s3: r3?.score ?? null, ...(r1?.percentile != null ? { s1Percentile: r1.percentile } : {}), ...(r3?.percentile != null ? { s3Percentile: r3.percentile } : {}), ...(showIds ? { attemptId: String(firstR.a.id) } : {}) };
       if (s2Score != null && r1 && r3) {
         const score = overallScore(r1.score, s2Score, r3.score);
         const overall: Obj = { score };
@@ -205,7 +207,7 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
     const e = (a.essays as Record<string, Obj> | null) || {};
     for (const task of ["A", "B"] as const) {
       const fb = (e[task]?.feedback as Obj | null) || {};
-      essayRows.push({ ...(canEdit ? { attemptId: String(a.id) } : {}), source: "mock", task, band: typeof e[task]?.band === "number" ? e[task].band : null,
+      essayRows.push({ ...(showIds ? { attemptId: String(a.id) } : {}), source: "mock", task, band: typeof e[task]?.band === "number" ? e[task].band : null,
         createdAt: a.finished_at ?? a.created_at, overallImpression: fb.overallImpression ?? null, criteriaScores: Array.isArray(fb.criteriaScores) ? fb.criteriaScores : [] });
     }
   }
