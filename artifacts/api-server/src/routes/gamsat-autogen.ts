@@ -7,7 +7,7 @@ import { waitUntil } from "@vercel/functions";
 import { requireUser, getServiceClient } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { topUp, topUpStatus } from "../lib/gamsat-autogen";
-import { startSeedJob, stopSeedJob, seedJobStatus, seedChainStep, continueSeedJob, handOn } from "../lib/gamsat-seed-jobs";
+import { startSeedJob, stopSeedJob, seedJobStatus, seedChainStep, claimSeedStep } from "../lib/gamsat-seed-jobs";
 
 const router = Router();
 
@@ -56,9 +56,12 @@ router.post("/admin/gamsat/seed", async (req, res) => {
     const r = await startSeedJob(caller.admin, caller, req.body, Date.now());
     res.status(r.status).json({ started: r.body.started, error: r.body.error });
     if (r.status === 200) {
+      // The first batch starts now; the database's every-minute tick starts the rest.
       const curriculumId = String(req.body?.curriculumId);
-      waitUntil(seedChainStep(caller.admin, curriculumId, String(r.body.token), Date.now(), { next: handOn(curriculumId) })
-        .catch((err) => logger.error({ err: (err as Error).message }, "[gamsat-autogen] seed step failed")));
+      const token = String(r.body.token);
+      waitUntil((async () => {
+        if (await claimSeedStep(caller.admin, { curriculumId, token }, Date.now())) await seedChainStep(caller.admin, curriculumId, token, Date.now(), {});
+      })().catch((err) => logger.error({ err: (err as Error).message }, "[gamsat-autogen] seed step failed")));
     }
   } catch (err) {
     logger.error({ err }, "[gamsat-autogen] seed failed");
@@ -79,15 +82,17 @@ router.get("/admin/gamsat/seed", async (req, res) => {
   }
 });
 
-// POST /api/admin/gamsat/seed/continue { curriculumId, token } — the chain's next step. The job's
-// token (random, kept on the server, replaced on every start) is the only pass; no key is sent.
+// POST /api/admin/gamsat/seed/continue { curriculumId, token } — called every minute by the database
+// (pg_cron, migration 20261202000006) for each running job. The job's token (random, kept on the
+// server, replaced on every start) is the only pass; no key is sent.
 router.post("/admin/gamsat/seed/continue", async (req, res) => {
   try {
     const db = getServiceClient();
-    if (!(await continueSeedJob(db, req.body))) { res.status(403).json({ error: "Not a running seed job" }); return; }
+    // Only the current token of a running job, and only when no other batch holds it.
+    if (!(await claimSeedStep(db, req.body, Date.now()))) { res.status(409).json({ error: "No step to run" }); return; }
     const curriculumId = String(req.body.curriculumId);
     res.status(202).json({ accepted: true });
-    waitUntil(seedChainStep(db, curriculumId, String(req.body.token), Date.now(), { next: handOn(curriculumId) })
+    waitUntil(seedChainStep(db, curriculumId, String(req.body.token), Date.now(), {})
       .catch((err) => logger.error({ err: (err as Error).message }, "[gamsat-autogen] seed step failed")));
   } catch (err) {
     logger.error({ err }, "[gamsat-autogen] seed continue failed");
