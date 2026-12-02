@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { draftToQuestionRow, draftForSave, repeatsLiveQuestion, missingSkills } from './draftApproval.js'
+import { draftToQuestionRow, draftForSave, draftSaveCall, repeatsLiveQuestion, missingSkills } from './draftApproval.js'
 import { withPassages } from './db'
 
 // ─── DRAFT QUESTIONS ──────────────────────────────────────────────────────────
@@ -31,9 +31,10 @@ export async function getDraftQuestions({ status, subject } = {}) {
  * Pass id to update an existing draft; omit id to insert a new one.
  */
 export async function upsertDraftQuestion(draft) {
-  const { error } = await supabase
-    .from('draft_questions')
-    .upsert(draftForSave(draft), { onConflict: 'id' })
+  const call = draftSaveCall(draft)
+  const { error } = call.method === 'update'
+    ? await supabase.from('draft_questions').update(call.row).eq('id', call.id)
+    : await supabase.from('draft_questions').insert(call.row)
   if (error) throw error
 }
 
@@ -448,4 +449,15 @@ export async function countLiveQuestionsForPassage(passageId) {
     .eq('passage_id', passageId)
   if (error) throw error
   return count || 0
+}
+
+/**
+ * Save changed fields on a draft that is still waiting (see unitReview.editPatch);
+ * refuses when someone has already published or rejected it.
+ */
+export async function updatePendingDraft(id, patch) {
+  if (!patch || !Object.keys(patch).length) return
+  const { data, error } = await supabase.from('draft_questions').update(patch).eq('id', id).eq('status', 'pending').select('id')
+  if (error) throw error
+  if (!data?.length) throw new Error('This question has already been reviewed, so the edit was not saved.')
 }

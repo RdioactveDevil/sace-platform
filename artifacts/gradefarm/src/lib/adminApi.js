@@ -31,10 +31,23 @@ export async function prepareCurriculumDoc(file) {
  * Parses JSON safely — Vercel SPA rewrites and some errors return HTML, which breaks res.json().
  */
 export async function adminApiPost(path, body) {
+  return adminApi('POST', path, body)
+}
+
+/** GET a same-origin /api/* route (JSON). */
+export async function adminApiGet(path) {
+  return adminApi('GET', path)
+}
+
+/** PATCH a same-origin /api/* route with a JSON body. */
+export async function adminApiPatch(path, body) {
+  return adminApi('PATCH', path, body)
+}
+
+async function adminApi(method, path, body) {
   const res = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
   const text = await res.text()
   let data

@@ -196,11 +196,18 @@ export type VerifiableQuestion = {
  */
 export async function filterVerifiedQuestions<T extends VerifiableQuestion>(
   questions: T[],
-  opts: { concurrency?: number; context?: Record<string, unknown>; stimulus?: string; stimulusImageUrl?: string; strict?: boolean } = {},
-): Promise<{ kept: T[]; dropped: number; fixed: number; errored: number }> {
+  opts: {
+    concurrency?: number; context?: Record<string, unknown>; stimulus?: string; stimulusImageUrl?: string; strict?: boolean;
+    /** The checker (tests pass a stub). */
+    verify?: (q: { question: string; options: string[]; answer_index: number }, limits: { maxTokens?: number; timeoutMs?: number }, imageUrl?: string) => Promise<Verdict>;
+  } = {},
+): Promise<{ kept: T[]; dropped: number; fixed: number; errored: number; verdicts: Array<{ verdict: string; explanation: string } | null> }> {
   if (process.env.VERIFY_GENERATED_QUESTIONS === "false" || questions.length === 0) {
-    return { kept: questions, dropped: 0, fixed: 0, errored: 0 };
+    return { kept: questions, dropped: 0, fixed: 0, errored: 0, verdicts: questions.map(() => null) };
   }
+  const verifyFn = opts.verify ?? verifyQuestionPayload;
+  // The verdict behind each kept question, so the review queue can show it.
+  const seen: Array<{ verdict: string; explanation: string } | null> = new Array(questions.length).fill(null);
 
   const concurrency = Math.max(1, Math.min(opts.concurrency ?? 3, questions.length));
   const results: (T | null)[] = new Array(questions.length).fill(null);
@@ -220,11 +227,12 @@ export async function filterVerifiedQuestions<T extends VerifiableQuestion>(
       }
       try {
         const shown = [q.graph ? describeGraph(q.graph) : "", describeChemDiagram(q.diagram)].filter(Boolean).join("\n\n");
-        const verdict = await verifyQuestionPayload({
+        const verdict = await verifyFn({
           question: withStimulus(shown ? `${q.question}\n\n${shown}` : q.question, opts.stimulus),
           options: q.options,
           answer_index: q.answer_index,
         }, opts.strict ? { maxTokens: 6000, timeoutMs: 120_000 } : {}, opts.stimulusImageUrl);
+        seen[idx] = { verdict: verdict.verdict, explanation: String(verdict.explanation ?? "") };
         if (verdict.verdict === "wrong_question" || (opts.strict && verdict.verdict === "wrong_answer")) {
           // Strict: the checker may be a weaker model than the writer, so on a
           // hard question its disagreement drops the question rather than
@@ -262,8 +270,11 @@ export async function filterVerifiedQuestions<T extends VerifiableQuestion>(
 
   await Promise.all(Array.from({ length: concurrency }, worker));
 
-  const kept = results.filter((r): r is T => r !== null);
-  return { kept, dropped: questions.length - kept.length, fixed, errored };
+  const keptIdx = results.map((r, i) => (r !== null ? i : -1)).filter((i) => i >= 0);
+  const kept = keptIdx.map((i) => results[i] as T);
+  // A key the checker corrected is now the checker's answer, so it counts as correct.
+  const verdicts = keptIdx.map((i) => (seen[i] && seen[i]!.verdict === "wrong_answer" ? { verdict: "correct", explanation: seen[i]!.explanation } : seen[i]));
+  return { kept, dropped: questions.length - kept.length, fixed, errored, verdicts };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { adminApiPatch } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -707,9 +708,21 @@ export default function AdminPeopleTab({ profile, pendingApps = 0, onApplication
                         Remove admin
                       </Btn>
                     )}
+                    {!selected.is_admin && person?.profile && (
+                      <Btn
+                        onClick={() => runRole(selected.id, async () => {
+                          await adminApiPatch(`/api/admin/people/${selected.id}/gamsat-reviewer`, { on: !person.profile.is_gamsat_reviewer })
+                          await reloadPerson()
+                        })}
+                        disabled={!!busyId}
+                        title="A GAMSAT reviewer can review, edit and approve GAMSAT questions, and nothing else in Admin."
+                      >
+                        {person.profile.is_gamsat_reviewer ? 'Remove GAMSAT reviewer' : 'Make GAMSAT reviewer'}
+                      </Btn>
+                    )}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--t-textFaint)', lineHeight: 1.5 }}>
-                    Now: {[selected.is_tutor && 'tutor', selected.is_admin && 'admin'].filter(Boolean).join(' and ') || 'student'}.
+                    Now: {[selected.is_tutor && 'tutor', selected.is_admin && 'admin', person?.profile?.is_gamsat_reviewer && 'GAMSAT reviewer'].filter(Boolean).join(' and ') || 'student'}.
                   </div>
                 </div>
               </Section>

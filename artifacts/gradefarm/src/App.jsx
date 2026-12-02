@@ -33,6 +33,8 @@ import FamilySwitcher from './components/FamilySwitcher'
 import { appZoom } from './lib/appZoom'
 import { TUTOR_NAV, ADMIN_NAV, workspaceForPath, sectionForPortalPath, PORTAL_BADGES_EVENT } from './lib/portalNav'
 import AdminRoute        from './components/AdminRoute'
+import ReviewerRoute     from './components/ReviewerRoute'
+import ReviewScreen      from './components/ReviewScreen'
 import TutorRoute        from './components/TutorRoute'
 import { applySoundsSetting } from './lib/sounds'
 import InfinityLoader from './components/InfinityLoader'
@@ -337,6 +339,8 @@ function SidebarContent({ profile, subject, onChangeSubject, onSwitchSubject, su
     { id: 'study', label: 'Studying', sub: formatSubjectLabel(subject || {}) || 'Practice, Learn and Progress', path: '/question-bank' },
     ...(isTutor ? [{ id: 'tutor', label: 'Tutor Portal', sub: 'Students, lessons and work', path: '/tutor' }] : []),
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', sub: 'Manage gradefarm', path: '/admin' }] : []),
+    // GAMSAT reviewers who aren't admins (admins review from Admin).
+    ...(profile?.is_gamsat_reviewer && !isAdmin ? [{ id: 'review', label: 'Review', sub: 'GAMSAT questions', path: '/review' }] : []),
   ]
   const multiWorkspace = workspaces.length > 1
   const currentWorkspace = workspaces.find(w => w.id === workspace) || workspaces[0]
@@ -2196,6 +2200,19 @@ function AppInner() {
             )}
             </div>
             </AppShell>
+      } />
+
+      {/* GAMSAT review — admins and GAMSAT reviewers. */}
+      <Route path="/review" element={
+        !(user && profile)
+          ? <Navigate to="/home" replace />
+          : !profile.onboarding_completed
+            ? <Navigate to={onboardingDest} replace />
+          : <ReviewerRoute profile={profile}>
+              <AppShell {...shellProps}>
+                <ReviewScreen profile={profile} theme={theme} />
+              </AppShell>
+            </ReviewerRoute>
       } />
 
       {/* Admin — is_admin only. Wrapped in AppShell like the Tutor and Student portals. */}

@@ -10,6 +10,7 @@ import { CLAUDE_PASSAGE_MODEL } from "./anthropic-model";
 import { extractJsonObject } from "./json-latex";
 import { logger } from "./logger";
 import { filterVerifiedQuestions } from "./verify-question";
+import { checkExamLikeness, type ExamCheck } from "./exam-likeness";
 import { chemPromptLines, attachChemFigures } from "./chem-figures";
 import { sanitizeStimulus, describeStimulus, type Stimulus, type StimulusKind } from "./stimulus";
 import type { PassageQuestion } from "./passages";
@@ -218,7 +219,8 @@ export async function produceUnit(o: UnitRequest): Promise<GamsatUnit | null> {
     questions = built.kept;
   }
   const verify = await filterVerifiedQuestions(questions, { stimulus: describeStimulus(unit.stimulus), strict: true, context: { style: o.style } });
-  return keepUnit(o.style, verify.kept) ? { stimulus: unit.stimulus, questions: verify.kept } : null;
+  const kept = verify.kept.map((q, i) => ({ ...q, checks: { answer: verify.verdicts[i] ?? null, exam: null } }));
+  return keepUnit(o.style, kept) ? { stimulus: unit.stimulus, questions: kept } : null;
 }
 
 /**
@@ -228,14 +230,26 @@ export async function produceUnit(o: UnitRequest): Promise<GamsatUnit | null> {
  */
 export async function generateGamsatUnits(
   o: UnitRequest & { units: number },
-  hooks: { produce?: (o: UnitRequest) => Promise<GamsatUnit | null>; onUnit?: (u: GamsatUnit) => Promise<void> } = {},
+  hooks: {
+    produce?: (o: UnitRequest) => Promise<GamsatUnit | null>;
+    onUnit?: (u: GamsatUnit) => Promise<void>;
+    /** The exam-likeness check (tests pass a stub); it only adds flags, and its failure never blocks a unit. */
+    examCheck?: (u: GamsatUnit, style: GamsatStyle) => Promise<(ExamCheck | null)[]>;
+  } = {},
 ): Promise<GamsatUnit[]> {
   const produce = hooks.produce ?? produceUnit;
+  const examCheck = hooks.examCheck ?? checkExamLikeness;
   const kept: GamsatUnit[] = [];
   await Promise.all(Array.from({ length: o.units }, async () => {
     try {
-      const unit = await produce(o);
-      if (!unit) return;
+      const produced = await produce(o);
+      if (!produced) return;
+      let exams: (ExamCheck | null)[] = [];
+      try { exams = await examCheck(produced, o.style); } catch (err) { logger.warn({ err: (err as Error).message }, "[gamsat-units] exam check failed"); }
+      const unit: GamsatUnit = {
+        ...produced,
+        questions: produced.questions.map((q, i) => ({ ...q, checks: { answer: q.checks?.answer ?? null, exam: exams[i] ?? null } })),
+      };
       if (hooks.onUnit) await hooks.onUnit(unit);
       kept.push(unit);
     } catch (err) {

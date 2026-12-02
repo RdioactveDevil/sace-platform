@@ -8,6 +8,8 @@ export type Caller = {
   userId: string;
   isAdmin: boolean;
   isTutor: boolean;
+  /** profiles.is_gamsat_reviewer: may review GAMSAT questions (see lib/gamsat-access.ts). */
+  isGamsatReviewer: boolean;
   admin: SupabaseClient;
 };
 
@@ -39,18 +41,19 @@ export async function requireUser(req: Request, res: Response): Promise<Caller |
   // Trusted server-side callers (scripts/, report-question's regeneration)
   // authenticate with the service key itself and act as admin.
   if (isServiceKey(token)) {
-    return { userId: "service", isAdmin: true, isTutor: false, admin };
+    return { userId: "service", isAdmin: true, isTutor: false, isGamsatReviewer: false, admin };
   }
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data?.user) {
     res.status(401).json({ error: "Invalid or expired session" });
     return null;
   }
+  // select("*") so this keeps working before is_gamsat_reviewer exists.
   const { data: profile } = await admin
     .from("profiles")
-    .select("is_admin, is_tutor, deactivated_at")
+    .select("*")
     .eq("id", data.user.id)
-    .maybeSingle<{ is_admin: boolean | null; is_tutor: boolean | null; deactivated_at: string | null }>();
+    .maybeSingle<{ is_admin: boolean | null; is_tutor: boolean | null; is_gamsat_reviewer?: boolean | null; deactivated_at: string | null }>();
   if (profile?.deactivated_at) {
     res.status(403).json({ error: "Account deactivated" });
     return null;
@@ -59,6 +62,7 @@ export async function requireUser(req: Request, res: Response): Promise<Caller |
     userId: data.user.id,
     isAdmin: !!profile?.is_admin,
     isTutor: !!profile?.is_tutor,
+    isGamsatReviewer: !!profile?.is_gamsat_reviewer,
     admin,
   };
 }
@@ -82,6 +86,17 @@ export async function requireAdmin(req: Request, res: Response): Promise<Caller 
   if (!caller) return null;
   if (!caller.isAdmin) {
     res.status(403).json({ error: "Forbidden: admin only" });
+    return null;
+  }
+  return caller;
+}
+
+/** Like requireUser, but also requires an admin or a GAMSAT reviewer. Sends 403 otherwise. */
+export async function requireGamsatReviewer(req: Request, res: Response): Promise<Caller | null> {
+  const caller = await requireUser(req, res);
+  if (!caller) return null;
+  if (!caller.isAdmin && !caller.isGamsatReviewer) {
+    res.status(403).json({ error: "Forbidden: GAMSAT reviewers only" });
     return null;
   }
   return caller;
