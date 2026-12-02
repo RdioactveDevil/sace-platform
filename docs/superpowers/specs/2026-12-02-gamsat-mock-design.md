@@ -12,7 +12,7 @@ The owner chose accuracy throughout, which means:
 - **Two mocks at launch.** The bank targets rise so that practice keeps its 300 questions per section (see Targets).
 - **Mock questions live in their own tables.** Practice reads questions in about 30 places, and none of them can see a mock question by construction.
 
-## Test-day format (my call: from current public guides, ACER's site couldn't be reached)
+## Test-day format (from current public guides, confirmed by the introduction to ACER's Practice Test A)
 
 Timings and counts are settings (constants in one place), so a format change is a one-line edit. Check them against ACER's current information booklet before launch.
 
@@ -20,7 +20,7 @@ Timings and counts are settings (constants in one place), so a format change is 
 
 **Sitting 2: Sections 1 and 3 on one day, with a break between them:**
 - Section 1 (Humanities and Social Sciences): 62 questions, 100 minutes.
-- Break: up to 30 minutes, which the candidate can end early.
+- Break: up to 30 minutes, which the candidate can end early (ACER's practice tests advise a 30-minute break).
 - Section 3 (Biological and Physical Sciences): 75 questions, 150 minutes.
 
 **Overall score:** (Section 1 + Section 2 + 2 × Section 3) ÷ 4. It is worked out from the unrounded section scores, then rounded, as ACER does.
@@ -209,6 +209,52 @@ Timings and counts are settings (constants in one place), so a format change is 
   - adds the break screen and the writing sitting.
 - **Results screen:** as in Goal 7.
 - **Admin:** the bank board's Mocks tab, the destination choice in unit review, and theme attach.
+
+### Difficulty calibration (owner's request: "similar difficulty to these")
+
+**Source.** The owner supplied two ACER practice papers: Practice Test A (Sections 1 and 3) and a Section 3 Practice Test B captured from the computer-based test. They are reference only:
+- no wording, passages, figures or items from them go into prompts, the repo or the bank;
+- they are licensed personal copies, watermarked with the purchaser's details, and are not stored in the project.
+
+What GradeFarm uses is the description below, written from reading them.
+
+**Section 1 at that level:**
+- **Texts.** Dense, often period or literary prose (19th to early 20th century essays, autobiography, social commentary) of about 250–400 words, with line numbers and glosses for archaic words.
+- **Multi-text sets.** Four to six short excerpts labelled I–VI, with questions such as "which passage is most …" or "least concerned with …" where the options are the passage numerals.
+- **What the questions test.** Implication, tone, attitude and the writer's assumptions, often tied to a line reference ("lines 4–6 suggest …"), with single-word or short-phrase options that differ subtly. For example, four near-synonyms for an emotional state where only one fits the context.
+- **Non-prose units.** Concept quadrants and classification diagrams, where a position is placed by applying a stated viewpoint. Debate items classify a statement as for, against, either, or not relevant.
+- **Unit size.** One to six questions per unit.
+
+**Section 3 at that level:**
+- **Stimuli.** Every stimulus introduces an unfamiliar context and supplies what is needed (a figure, table, equation or a rule defined in the stimulus), on top of first-year university biology and chemistry and school physics. Questions reward reasoning from the stimulus, not recall.
+- **Data.** Heavy data reading:
+  - multi-curve and contour plots;
+  - log-scale titres;
+  - nomogram-like charts read across several scales;
+  - ternary phase diagrams;
+  - tables whose trend must be extrapolated (for example, a property changing with substituent position).
+- **Invented notation.** A notation or model is defined in the stimulus (a cipher for structures, a simplified circulation model with flows and saturations) and then applied.
+- **Mental arithmetic.** Estimation without a calculator: orders of magnitude, ratios, half-life counting, "best estimate", given trigonometric values.
+- **Logic formats.** Rival hypotheses ("which result rules out hypothesis II"); "I only / II only / both / neither"; "cannot be determined from the information provided".
+- **Organic chemistry.** Mapping atoms across an analogous reaction scheme, and structure–property reasoning.
+- **Unit size.** Two to four questions per unit, most needing two or three reasoning steps.
+- **Distractors.** These match real slips: reversed direction, misread axis, a dropped factor, confusing related quantities.
+
+**How the build uses it:**
+- **Generation.** The calibration description (in the builder's own words, as above) goes into the generation prompts for the GAMSAT styles, as a "target level" alongside each style's format rules.
+- **Exam-likeness check.** It is judged against this description. A new flag, `below_reference_level`, marks items clearly easier or shallower than it: single-step recall, a stimulus that isn't needed, no data reading in a Section 3 unit, or distractors no careful candidate would pick.
+- **Mock blueprint difficulty.** Mocks should mostly hold items the check scores 4–5. An item with `below_reference_level` can't go into a mock, but can still be published to practice.
+- **After launch.** Each mock item's real p-value (the share of first attempts that got it right) is shown on the Mocks tab. Items that more than 90% get right are flagged for replacement in the next mock version.
+
+**On-screen layout to match the computer-based test (seen in Test B):**
+- the stimulus on the left and the question on the right;
+- "There are N questions in this unit" above the stimulus;
+- a countdown timer in the top-right corner;
+- a flag button on each question;
+- a question navigator drop-down;
+- longer stimuli split into "Page 1 / Additional information" tabs.
+
+The sitting screen follows this layout.
 
 ## Constraints
 
