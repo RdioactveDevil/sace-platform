@@ -58,6 +58,10 @@ import { consolidationRound, CONSOLIDATION_STREAK, CONSOLIDATION_MAX_QUESTIONS }
 import { playSound, answerSound, finishSound, isCelebration, isStreakMilestone } from '../lib/sounds'
 import Celebration from './Celebration'
 import BreakTime from './BreakTime'
+import WaitWithGame from './WaitWithGame'
+import { isGamsatSubject } from '../lib/mockSitting'
+import { skillName } from '../lib/gamsatSkills'
+import { requestTopUp, fetchTopUpStatus, requestComeback, unitEnded, nextPoll, comebackEarned, OUT_TODAY_COPY } from '../lib/autogen'
 import RankUpModal from './RankUpModal'
 import SessionWins from './SessionWins'
 import { breakDue, nextBreakAt, rankUp, BREAK_EVERY } from '../lib/engagement'
@@ -329,6 +333,21 @@ export default function QuizScreen({
   const [roughInk, setRoughInk] = useState(false)
   const roughBoards = useRef(new Map())
   const [generatingMore, setGeneratingMore] = useState(false)
+  // GAMSAT: top-ups are whole sets written on the server (lib/autogen.js); the
+  // waiting screen offers a game. waitState.status: running | ready | capped | failed.
+  const gamsat = isGamsatSubject(subjectTile)
+  const [waitState, setWaitState] = useState({ status: 'running' })
+  const waitPlayingRef = useRef(false)
+  const waitPendingRef = useRef(null)
+  // GAMSAT comebacks: misses in the set on screen; a comeback set fetched at the
+  // first miss; the queued comeback set and how it's going.
+  const unitMissesRef = useRef({ passageId: null, ids: [] })
+  const comebackPrefetchRef = useRef(null)
+  const comebackQueueRef = useRef([])
+  const comebackResultsRef = useRef([])
+  const generationTargetRef = useRef(null)
+  const [comebackSkill, setComebackSkill] = useState(null)
+  const [comebackNote, setComebackNote] = useState(null)
   // Human-readable reason the last auto-generation attempt failed, shown on the
   // session summary so a silent empty/errored top-up is diagnosable.
   const [generationError, setGenerationError] = useState(null)
@@ -654,18 +673,51 @@ export default function QuizScreen({
       }
     }
     setDueBackId(null)
+    // A GAMSAT comeback set, once queued, is served whole before anything else.
+    if (comebackQueueRef.current.length) {
+      const nextId = comebackQueueRef.current.find(id => !answered.includes(id) && questions.some(x => x.id === id))
+      if (nextId) { setDisplayQuestion(questions.find(x => x.id === nextId)); return }
+      const results = comebackResultsRef.current
+      comebackQueueRef.current = []
+      comebackResultsRef.current = []
+      setComebackSkill(null)
+      const right = results.filter(Boolean).length
+      setComebackNote(comebackEarned(results) ? `Comeback done: ${right} of ${results.length} right` : `Comeback done: ${right} of ${results.length}. Keep at it`)
+      setTimeout(() => setComebackNote(null), 3200)
+    }
     // Reviewing a session's wrong answers: just those, each once.
     const pool = mode === 'review' ? questions.filter(q => review.includes(q.id)) : questions
     const q = selectNextQuestion(
       pool, map, answered, mode === 'review' ? 'all' : mode, subtopics,
       assignmentBand ? assignmentBand.target : targetDiff, assignmentBand,
     )
+    // GAMSAT: when a set with misses ends, offer one comeback set on the skill missed most.
+    if (gamsat && mode !== 'review') {
+      const prev = questions.find(x => x.id === answered[answered.length - 1])
+      const misses = unitMissesRef.current
+      if (prev?.passage_id && misses.passageId === prev.passage_id && misses.ids.length && unitEnded(prev, q)) {
+        const cb = comebackPrefetchRef.current
+        unitMissesRef.current = { passageId: null, ids: [] }
+        comebackPrefetchRef.current = null
+        const ids = cb?.passageId === prev.passage_id ? (cb.ids || []).filter(id => questions.some(x => x.id === id) && !answered.includes(id)) : []
+        if (ids.length) {
+          comebackQueueRef.current = ids
+          comebackResultsRef.current = []
+          setComebackSkill(cb.skill || null)
+          setDisplayQuestion(questions.find(x => x.id === ids[0]))
+          return
+        }
+        // Nothing unseen on that skill: have more written in the background.
+        const target = generationTargetRef.current?.()
+        if (target && !target.error) requestTopUp(target.subject, target.topicCode, 'comeback')
+      }
+    }
     if (!q) {
       setFinished(true)
       return
     }
     setDisplayQuestion(q)
-  }, [questions, setDisplayQuestion, assignmentBand, consolidation, sessionResults, reviewIds, activeAssignment])
+  }, [questions, setDisplayQuestion, assignmentBand, consolidation, sessionResults, reviewIds, activeAssignment, gamsat])
 
   // Skip the questions due back for review for the rest of this session: the
   // one on screen goes unanswered (nothing is recorded, so it stays due and
@@ -888,6 +940,17 @@ export default function QuizScreen({
   // human-readable reason so the caller can surface WHY generation could not
   // even start (most often: the managed-topics cache is empty/stale, or the
   // question's subtopic label doesn't match a curriculum subtopic).
+  // Leave the waiting screen with the new questions (or, with none, end the session honestly).
+  const finishWait = (qs) => {
+    waitPlayingRef.current = false
+    waitPendingRef.current = null
+    setWaitState({ status: 'running' })
+    generatingMoreRef.current = false
+    setGeneratingMore(false)
+    if (qs?.length) setDisplayQuestion(qs[0])
+    else { setGenerationError(OUT_TODAY_COPY); setFinished(true) }
+  }
+  const leaveWait = () => finishWait([])
   const getGenerationTarget = (subtopicOverride = null) => {
     const lastMain = [...sessionResults].reverse().find(r => !r.remediation)
     const lastQ =
@@ -924,6 +987,7 @@ export default function QuizScreen({
     }
     return { subject, topicCode }
   }
+  generationTargetRef.current = getGenerationTarget
 
   // Bank exhaustion: when 'new' or 'all' (Repeat selected) mode runs out of
   // questions, generate more via AI and persist them directly to the live
@@ -957,6 +1021,33 @@ export default function QuizScreen({
     setGenerationError(null)
     setGeneratingMore(true)
     setFinished(false)
+
+    // GAMSAT: whole sets are written on the server; wait (with a game) for them.
+    if (gamsat) {
+      const startedAt = Date.now()
+      waitPendingRef.current = null
+      setWaitState({ status: 'running' })
+      const deliver = (qs) => {
+        if (typeof onBankQuestionsAdded === 'function') onBankQuestionsAdded(qs)
+        bankExhaustionAttempted.current = false
+        backgroundPrefetchAttempted.current = false
+        if (waitPlayingRef.current) { waitPendingRef.current = qs; setWaitState({ status: 'ready' }) }
+        else finishWait(qs)
+      }
+      const stop = (status) => setWaitState({ status })
+      const poll = async () => {
+        const st = await fetchTopUpStatus(subject, topicCode, startedAt)
+        if (st.questions?.length) return deliver(st.questions)
+        if (!st.running || nextPoll(startedAt, Date.now()) == null) return stop('failed')
+        setTimeout(poll, nextPoll(startedAt, Date.now()))
+      }
+      requestTopUp(subject, topicCode, 'exhausted').then(r => {
+        if (r.status === 'done') return r.questions?.length ? deliver(r.questions) : stop('failed')
+        if (r.status === 'busy') { setTimeout(poll, 10_000); return }
+        stop(r.status === 'capped' ? 'capped' : 'failed')
+      })
+      return
+    }
 
     // Derive target difficulty from recent session performance.
     const exhaustionDiff = targetDifficultyFor(sessionResults)
@@ -1059,6 +1150,18 @@ export default function QuizScreen({
     const { subject, topicCode } = target
 
     backgroundPrefetchAttempted.current = true
+
+    // GAMSAT: the server writes two whole sets; nothing on screen changes.
+    if (gamsat) {
+      requestTopUp(subject, topicCode, 'low').then(r => {
+        if (r.status === 'done' && r.questions?.length && typeof onBankQuestionsAdded === 'function') onBankQuestionsAdded(r.questions)
+        if (lowestSubtopic && (r.status === 'capped' || r.status === 'failed' || (r.status === 'done' && !r.questions?.length))) prefetchBarrenSubtopicsRef.current.add(lowestSubtopic)
+        // Another run is writing for this topic: try again in a minute, not on every answer.
+        if (r.status === 'busy') setTimeout(() => { backgroundPrefetchAttempted.current = false }, 60_000)
+        else backgroundPrefetchAttempted.current = false
+      })
+      return
+    }
 
     // Fire-and-forget: no loading state, no UI change.
     fetchAndPersistMoreQuestions(subject, topicCode, 10, prefetchDiff, { examGrade: wantsExamGrade(prefetchDiff) })
@@ -1466,6 +1569,22 @@ export default function QuizScreen({
     // Reading-passage questions skip remediation: a generated "similar
     // question" would have no passage to answer from.
     const remediate = !isCorrect && !q.passage_id && remediationAllowed
+    // GAMSAT sets: a comeback question counts toward the comeback; otherwise a
+    // miss is noted, and each miss refreshes the comeback set fetched in the background.
+    if (gamsat && q.passage_id && !examRun) {
+      if (comebackQueueRef.current.includes(q.id)) {
+        comebackResultsRef.current = [...comebackResultsRef.current, isCorrect]
+      } else {
+        if (unitMissesRef.current.passageId !== q.passage_id) unitMissesRef.current = { passageId: q.passage_id, ids: [] }
+        if (!isCorrect) {
+          unitMissesRef.current.ids.push(q.id)
+          const passageId = q.passage_id
+          requestComeback([...unitMissesRef.current.ids]).then(r => {
+            if (unitMissesRef.current.passageId === passageId) comebackPrefetchRef.current = { passageId, ...r }
+          })
+        }
+      }
+    }
     // Extra practice works from the question as stored.
     if (remediate) enterRemediationStateSync(storedQuestion(shown))
 
@@ -2079,12 +2198,12 @@ export default function QuizScreen({
 
   if (generatingMore) {
     return (
-      <div style={{ minHeight: '100%', background: t.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: t.textFaint, fontFamily: FONT_B }}>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-          <InfinityLoader size={56} label={null} />
-          <div style={{ fontSize: 13 }}>Generating more questions…</div>
-        </div>
-      </div>
+      <WaitWithGame theme={theme} subject={subjectTile?.name || currentQ?.subject}
+        status={gamsat ? waitState.status : 'running'}
+        message={gamsat ? undefined : 'More questions are being written, usually under a minute.'}
+        onPlayingChange={(p) => { waitPlayingRef.current = p }}
+        onContinue={() => finishWait(waitPendingRef.current || [])}
+        onLeave={leaveWait} />
     )
   }
 
@@ -2250,6 +2369,11 @@ export default function QuizScreen({
         </div>
       )}
 
+      {comebackNote && (
+        <div role="status" className="qz-anim" style={{ position: 'fixed', top: 72, left: '50%', transform: 'translateX(-50%)', zIndex: 9998, padding: '10px 16px', borderRadius: 999, background: t.bgCard, border: `1px solid ${t.purple}`, color: t.text, fontSize: 14, fontWeight: 700, boxShadow: t.shadowModal }}>
+          {comebackNote}
+        </div>
+      )}
       {freezeNote && (
         <div role="status" className="qz-anim" style={{ position: 'fixed', top: 72, left: '50%', transform: 'translateX(-50%)', zIndex: 9998, display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderRadius: 999, background: t.bgCard, border: `1px solid ${t.blue}`, color: t.text, fontSize: 14, fontWeight: 700, boxShadow: t.shadowModal, animation: 'popIn 0.2s ease' }}>
           <Snowflake size={16} color={t.blue} aria-hidden="true" /> Streak freeze earned for 10 in a row
@@ -2348,6 +2472,9 @@ export default function QuizScreen({
               {!isMobile && currentQ.difficulty != null && <span style={{ whiteSpace: 'nowrap' }} title="How hard this question is, from 1 to 5">Level {currentQ.difficulty}</span>}
               {dueBackId === currentQ.id && !remediationMode && (
                 <span title="You answered this before. It's back on its review schedule." style={{ ...chip, color: t.goldText, borderColor: t.borderAccent, whiteSpace: 'nowrap' }}>Due back</span>
+              )}
+              {comebackQueueRef.current.includes(currentQ.id) && (
+                <span title="A set on the skill you missed most in the last one" style={{ ...chip, color: t.purple, whiteSpace: 'nowrap' }}>Comeback{comebackSkill ? ` · ${skillName(comebackSkill) || comebackSkill}` : ''}</span>
               )}
               {dueBackId === currentQ.id && !remediationMode && !showAns && !checking && (
                 <button type="button" onClick={skipDueReviews}
