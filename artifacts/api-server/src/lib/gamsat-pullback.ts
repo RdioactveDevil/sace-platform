@@ -163,3 +163,115 @@ export async function resolveGamsatReport(db: SupabaseClient, reportId: string, 
     await db.from("question_reports").update({ ai_status: "error", resolution_note: (err as Error).message.slice(0, 300) }).eq("id", reportId);
   }
 }
+
+// ── Spot-check (admins and GAMSAT reviewers) ─────────────────────────────────
+
+type Who = { userId: string; isAdmin: boolean; isTutor?: boolean; isGamsatReviewer?: boolean };
+type Result = { status: number; body: Record<string, unknown> };
+const FORBIDDEN: Result = { status: 403, body: { error: "GAMSAT reviewers only" } };
+
+async function closeReports(db: SupabaseClient, passageId: string, note: string): Promise<void> {
+  const { data: qs } = await db.from("questions").select("id").eq("passage_id", passageId);
+  const ids = ((qs || []) as Obj[]).map((q) => String(q.id));
+  if (!ids.length) return;
+  const { data: reps } = await db.from("question_reports").select("id, resolved_at").in("question_id", ids);
+  for (const r of (reps || []) as Obj[]) {
+    if (r.resolved_at) continue;
+    await db.from("question_reports").update({ resolved_at: new Date().toISOString(), resolution_note: note }).eq("id", String(r.id));
+  }
+}
+
+async function unhideSet(db: SupabaseClient, passageId: string, reasons: string[]): Promise<void> {
+  const { data: qs } = await db.from("questions").select("id").eq("passage_id", passageId);
+  for (const q of (qs || []) as Obj[]) for (const reason of reasons) await db.from("curriculum_hidden_questions").delete().eq("question_id", String(q.id)).eq("reason", reason);
+}
+
+async function markReviewed(db: SupabaseClient, passageId: string, by: string): Promise<void> {
+  await db.from("passages").update({ reviewed_at: new Date().toISOString(), reviewed_by: by, pulled_at: null }).eq("id", passageId);
+}
+
+/** Live (or pulled) auto-checked sets nobody has reviewed yet in a GAMSAT subject, newest first. */
+export async function spotCheckList(db: SupabaseClient, c: Who, subject: string): Promise<Result> {
+  const { gamsatGate } = await import("./gamsat-access");
+  if (!(await gamsatGate(c as never, db, { subject }))) return FORBIDDEN;
+  const { data: curr } = await db.from("curricula").select("id").eq("name", subject).maybeSingle();
+  if (!curr) return { status: 404, body: { error: "Subject not found" } };
+  const { data: ps } = await db.from("passages").select("*").eq("curriculum_id", String((curr as Obj).id)).eq("auto_checked", true).is("reviewed_at", null);
+  const passages = ((ps || []) as Obj[]).sort((a, b) => Date.parse(String(b.created_at)) - Date.parse(String(a.created_at)));
+  const sets: Obj[] = [];
+  for (const p of passages) {
+    const { data: qs } = await db.from("questions").select("*").eq("passage_id", String(p.id)).order("set_position");
+    const questions = (qs || []) as Obj[];
+    const ids = questions.map((q) => String(q.id));
+    const { data: reps } = ids.length ? await db.from("question_reports").select("*").in("question_id", ids) : { data: [] };
+    const hidden = await hiddenIds(db, ids);
+    sets.push({ passage: p, questions: questions.map((q) => ({ ...q, hidden: hidden.has(String(q.id)) })), gateReport: p.gate_report ?? null, fixLog: p.fix_log ?? [], reports: reps || [], pulled: !!p.pulled_at });
+  }
+  return { status: 200, body: { sets, count: sets.length } };
+}
+
+/** "Looks good" (reviewed; a pulled set comes back) or "Retire" (hidden for good). Both close the set's reports. */
+export async function spotCheckAction(db: SupabaseClient, c: Who, passageId: string, action: string): Promise<Result> {
+  const { gamsatGate } = await import("./gamsat-access");
+  if (!(await gamsatGate(c as never, db, { passageId }))) return FORBIDDEN;
+  if (action === "ok") {
+    await unhideSet(db, passageId, ["pulled_back", "auto_removed"]);
+    await markReviewed(db, passageId, c.userId);
+    await closeReports(db, passageId, "Reviewed in Spot-check");
+    return { status: 200, body: { ok: true } };
+  }
+  if (action === "retire") {
+    const { data: qs } = await db.from("questions").select("id, curriculum_id").eq("passage_id", passageId);
+    for (const q of (qs || []) as Obj[]) await hide(db, q, "retired_spot_check");
+    await db.from("passages").update({ reviewed_at: new Date().toISOString(), reviewed_by: c.userId }).eq("id", passageId);
+    await closeReports(db, passageId, "Retired in Spot-check");
+    await appendFix(db, passageId, { kind: "retired", by: c.userId });
+    return { status: 200, body: { retired: true } };
+  }
+  return { status: 400, body: { error: "action must be ok or retire" } };
+}
+
+/** Fix a question's answer key by hand; the set counts as reviewed and comes back if it was pulled. */
+export async function fixKey(db: SupabaseClient, c: Who, questionId: string, body: unknown): Promise<Result> {
+  const { data: qRow } = await db.from("questions").select("*").eq("id", questionId).maybeSingle();
+  const q = qRow as Obj | null;
+  if (!q || !q.passage_id) return { status: 404, body: { error: "Question not found" } };
+  const passageId = String(q.passage_id);
+  const { gamsatGate } = await import("./gamsat-access");
+  if (!(await gamsatGate(c as never, db, { passageId }))) return FORBIDDEN;
+  const b = (body || {}) as { answerIndex?: unknown; solution?: unknown };
+  const options = Array.isArray(q.options) ? q.options : [];
+  if (!Number.isInteger(b.answerIndex) || (b.answerIndex as number) < 0 || (b.answerIndex as number) >= options.length) return { status: 400, body: { error: "Pick one of the question's options" } };
+  const solution = typeof b.solution === "string" ? b.solution.trim() : "";
+  if (!solution) return { status: 400, body: { error: "Write the worked solution for the right answer" } };
+  await db.from("questions").update({ answer_index: b.answerIndex, solution }).eq("id", questionId);
+  await appendFix(db, passageId, { kind: "key", questionId, from: q.answer_index, to: b.answerIndex, oldSolution: q.solution ?? "", by: c.userId });
+  await unhideSet(db, passageId, ["pulled_back"]);
+  await markReviewed(db, passageId, c.userId);
+  await closeReports(db, passageId, "Key fixed in Spot-check");
+  return { status: 200, body: { ok: true } };
+}
+
+/** Undo one logged change: a key fix, a hidden question or a pulled set. */
+export async function undoFix(db: SupabaseClient, c: Who, passageId: string, fixIndex: number): Promise<Result> {
+  const { gamsatGate } = await import("./gamsat-access");
+  if (!(await gamsatGate(c as never, db, { passageId }))) return FORBIDDEN;
+  const { data: p } = await db.from("passages").select("fix_log").eq("id", passageId).maybeSingle();
+  const log = Array.isArray((p as Obj | null)?.fix_log) ? [...((p as Obj).fix_log as Obj[])] : [];
+  const entry = log[fixIndex];
+  if (!entry) return { status: 404, body: { error: "No such change" } };
+  if (entry.undone) return { status: 409, body: { error: "Already undone" } };
+  if (entry.kind === "key") {
+    await db.from("questions").update({ answer_index: entry.from, solution: entry.oldSolution ?? "" }).eq("id", String(entry.questionId));
+  } else if (entry.kind === "hidden") {
+    await db.from("curriculum_hidden_questions").delete().eq("question_id", String(entry.questionId)).eq("reason", "auto_removed");
+  } else if (entry.kind === "pulled") {
+    await unhideSet(db, passageId, ["pulled_back"]);
+    await db.from("passages").update({ pulled_at: null }).eq("id", passageId);
+  } else {
+    return { status: 400, body: { error: "This change can't be undone here" } };
+  }
+  log[fixIndex] = { ...entry, undone: true, undoneBy: c.userId, undoneAt: new Date().toISOString() };
+  await db.from("passages").update({ fix_log: log }).eq("id", passageId);
+  return { status: 200, body: { ok: true } };
+}
