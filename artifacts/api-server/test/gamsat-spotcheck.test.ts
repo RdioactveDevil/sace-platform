@@ -29,6 +29,7 @@ test("the list shows unreviewed auto-checked sets in GAMSAT subjects, newest fir
   assert.equal(r.status, 200);
   assert.deepEqual((r.body.sets as Obj[]).map((s) => (s.passage as Obj).id), ["B", "A"]);
   assert.equal(r.body.count, 2);
+  assert.equal(r.body.curriculumId, "c1", "for the seed control");
   const b = (r.body.sets as Obj[])[0];
   assert.equal((b.questions as Obj[]).length, 3);
   assert.equal((b.reports as Obj[]).length, 1);

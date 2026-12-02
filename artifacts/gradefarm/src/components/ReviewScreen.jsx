@@ -1,3 +1,4 @@
+import SpotCheck from './SpotCheck'
 import { useLocation, useNavigate } from 'react-router-dom'
 import GamsatBankBoard from './GamsatBankBoard'
 import GamsatUnitReview from './GamsatUnitReview'
@@ -7,6 +8,7 @@ import MockAdmin from './MockAdmin'
 const extraTabs = (profile) => [
   { id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> },
   { id: 'mocks', label: 'Mock papers', render: () => <MockAdmin profile={profile} /> },
+  { id: 'spotcheck', label: 'Spot-check', render: () => <SpotCheck profile={profile} /> },
 ]
 import { btn, FONT_B } from '../lib/adminUi'
 

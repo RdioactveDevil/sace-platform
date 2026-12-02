@@ -15,10 +15,12 @@ import GamsatBankBoard from './GamsatBankBoard'
 import GamsatUnitReview from './GamsatUnitReview'
 import ThemeReview from './ThemeReview'
 import MockAdmin from './MockAdmin'
+import SpotCheck from './SpotCheck'
 
 const extraTabs = (profile) => [
   { id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> },
   { id: 'mocks', label: 'Mock papers', render: () => <MockAdmin profile={profile} /> },
+  { id: 'spotcheck', label: 'Spot-check', render: () => <SpotCheck profile={profile} /> },
 ]
 
 const FONT_B = "'Plus Jakarta Sans', sans-serif"

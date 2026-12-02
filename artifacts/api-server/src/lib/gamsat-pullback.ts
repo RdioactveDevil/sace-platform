@@ -156,7 +156,7 @@ export async function resolveGamsatReport(db: SupabaseClient, reportId: string, 
       return;
     }
     await hide(db, q, "auto_removed");
-    await appendFix(db, String(passage.id), { kind: "hidden", questionId, why: String(verdict.explanation || verdict.verdict).slice(0, 300) });
+    await appendFix(db, String(passage.id), { kind: "hidden", questionId, position: q.set_position ?? null, why: String(verdict.explanation || verdict.verdict).slice(0, 300) });
     await close({ ai_status: "hidden", ai_verdict: verdict, resolution_note: "The question was hidden" });
   } catch (err) {
     logger.error({ err: (err as Error).message, reportId }, "[gamsat-pullback] report fix failed");
@@ -207,7 +207,7 @@ export async function spotCheckList(db: SupabaseClient, c: Who, subject: string)
     const hidden = await hiddenIds(db, ids);
     sets.push({ passage: p, questions: questions.map((q) => ({ ...q, hidden: hidden.has(String(q.id)) })), gateReport: p.gate_report ?? null, fixLog: p.fix_log ?? [], reports: reps || [], pulled: !!p.pulled_at });
   }
-  return { status: 200, body: { sets, count: sets.length } };
+  return { status: 200, body: { sets, count: sets.length, curriculumId: String((curr as Obj).id) } };
 }
 
 /** "Looks good" (reviewed; a pulled set comes back) or "Retire" (hidden for good). Both close the set's reports. */
