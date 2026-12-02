@@ -62,10 +62,26 @@ Tutors see the same page for the students they teach. Parents come later.
 5. **Essays.**
    - The last 5 GAMSAT essays (practice and mock), each with its score.
    - The average of each criterion over those essays, weakest criterion first.
-6. **Essays get a score.** Essay Marker asks for the 0–100 band for GAMSAT
-   essays, as mock marking already does, and stores it with the feedback.
-   Essays marked before this change have no score and don't count toward the
-   Section 2 estimate.
+6. **GAMSAT practice essays are saved and scored** (owner's choice, option A).
+   - **Today:** Essay Marker (`/essay-lab`, `/api/writing/feedback`) marks
+     GAMSAT Task A/B essays but never saves them. Writing History only covers
+     the Year 5–10 types.
+   - **What happens now:** when a GAMSAT essay is marked, the server saves it:
+     - the essay as a `writing_attempts` row (subject `GAMSAT Section 2`,
+       essay type `gamsat_argument` / `gamsat_reflective`, prompt, text and
+       feedback);
+     - its 0–100 band, asked for as mock marking does, in a new
+       server-written table (below), so a student can't edit the score their
+       tutor sees.
+   - **If the model leaves out the band**, practice marking still succeeds:
+     the essay is saved without a score and doesn't count toward the
+     Section 2 estimate. Unlike mocks, practice never throws on a missing
+     band.
+   - **Side benefit:** the saved prompts give `pickTheme`'s
+     "prefer unseen themes" rule data to work with.
+   - **Writing History** gets no GAMSAT view in this piece. The feedback page's
+     Essays section is where GAMSAT essays are listed, each opening its saved
+     feedback.
 7. **Tutors.** A tutor opens the same page, read-only, for any student linked
    to them in `tutor_students`. Admins can open it for anyone. A student can
    open only their own. There is no target editing and no Practise button for
@@ -121,8 +137,16 @@ Tutors see the same page for the students they teach. Parents come later.
   - Reasoning: `mock_attempts` with `mock_questions`. Only submitted sections
     count; abandoned sections count once settled, as in piece 4.
   - Writing: `essays` on writing attempts, with bands from mock marking.
-- **Practice essays:** `writing_attempts` where the subject is GAMSAT Section 2
-  (or the essay type is `gamsat_*`). `feedback.band` is new.
+- **Practice essays:** `writing_attempts` rows saved by the server (Goal 6),
+  joined to `gamsat_essay_marks`.
+- **Essay scores.** New table `gamsat_essay_marks`:
+  - columns: attempt_id, the `writing_attempts` id (primary key); user_id;
+    task 'A'/'B'; band int 0–100; marked_at;
+  - written only by the service role;
+  - RLS on, with select for the student's own rows only.
+
+  The Section 2 estimate reads bands from this table and from mock attempts,
+  never from `writing_attempts.feedback`, which students can update.
 - **Target score.** New table `gamsat_targets` (user_id primary key, target int
   0–100, updated_at).
   - Written only through the API.
