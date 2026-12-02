@@ -1,9 +1,11 @@
 // Seeding the GAMSAT practice banks on the server (no browser tab needed).
 // An admin starts a job for a subject; each step runs one batch (seedStep in
-// gamsat-autogen.ts, well inside Vercel's 300 s) and then hands on to the next
-// step by calling this deployment again with the job's token. The token is
-// the only pass the next step needs (no key is ever sent); it never reaches
-// the browser, and restarting a job replaces it, which ends the old chain.
+// gamsat-autogen.ts, well inside Vercel's 300 s). The database starts each
+// next step: every minute, pg_cron calls the continue route with the job's
+// token (migration 20261202000006), and a step first claims the job so only
+// one batch runs per subject. (The server calling itself was stopped by
+// Vercel's loop detection.) The token is the only pass a step needs (no key is
+// sent); it never reaches the browser, and restarting a job replaces it.
 // Topics that add nothing two batches in a row, stay busy three times in a
 // row, or can't be generated are skipped so the rest still fill. Three failed
 // batches in a row stop the job.
@@ -17,10 +19,10 @@ type Obj = Record<string, unknown>;
 type Who = { userId: string; isAdmin: boolean; isTutor: boolean; isGamsatReviewer: boolean };
 type Result = { status: number; body: Record<string, unknown> };
 
-/** A running job whose last step is older than this has stalled (its chain broke); the tab offers Resume. */
-export const SEED_STALL_MS = 6 * 60_000;
-const BUSY_WAIT_MS = 20_000;
-const ERROR_WAIT_MS = 30_000;
+/** A running job with no step for this long has stalled; the tab offers Resume. */
+export const SEED_STALL_MS = 10 * 60_000;
+/** A step's claim older than this belongs to a batch that died, and is released (matches the database tick). */
+export const STEP_LEASE_MS = 5 * 60_000;
 const BUSY_LIMIT = 3;
 const EMPTY_LIMIT = 2;
 const ERROR_LIMIT = 3;
@@ -46,7 +48,7 @@ export async function startSeedJob(db: SupabaseClient, c: Who, body: unknown, no
   if (existing?.active && !isStalled(existing, now)) return { status: 409, body: { error: "Seeding is already running for this subject" } };
   const token = randomUUID();
   const row = {
-    active: true, token, skip: [], state: freshState(), progress: null, note: "Starting",
+    active: true, token, skip: [], state: freshState(), progress: null, note: "Starting", step_started_at: null,
     started_by: c.userId === "service" ? null : c.userId,
     started_at: new Date(now).toISOString(), heartbeat_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString(),
   };
@@ -76,66 +78,47 @@ export async function seedJobStatus(db: SupabaseClient, c: Who, curriculumId: st
   } };
 }
 
-/** Whether a continue call carries the current token of an active job (the token is the only pass it needs). */
-export async function continueSeedJob(db: SupabaseClient, body: unknown): Promise<boolean> {
+/**
+ * Claim the job for one step: only with the current token of an active job,
+ * and only when no other step holds it (a claim older than 5 minutes is
+ * released). True when this step may run.
+ */
+export async function claimSeedStep(db: SupabaseClient, body: unknown, now: number): Promise<boolean> {
   const b = (body || {}) as { curriculumId?: unknown; token?: unknown };
   if (typeof b.curriculumId !== "string" || typeof b.token !== "string" || !b.token) return false;
   const job = await loadJob(db, b.curriculumId);
-  return !!job?.active && job.token === b.token;
-}
-
-/**
- * The hand-on to the next step: a call to this deployment's own address (from
- * Vercel's environment, never from the request) carrying only the job's token.
- * True when the next step accepted it.
- */
-export function handOn(curriculumId: string): (token: string) => Promise<boolean> {
-  // Production: the public domain (a deployment's own *.vercel.app address can sit behind Vercel's protection).
-  const host = process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? process.env.VERCEL_PROJECT_PRODUCTION_URL : (process.env.VERCEL_URL || "");
-  const base = host ? `https://${host}` : (process.env.APP_URL || "").replace(/\/+$/, "");
-  return async (token: string) => {
-    if (!base) { logger.error({ curriculumId }, "[gamsat-seed-jobs] no address to hand on to (VERCEL_URL / APP_URL)"); return false; }
-    try {
-      const res = await fetch(`${base}/api/admin/gamsat/seed/continue`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ curriculumId, token }), signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) logger.error({ status: res.status, curriculumId }, "[gamsat-seed-jobs] the next step refused the hand-on");
-      return res.ok;
-    } catch (err) {
-      logger.error({ err: (err as Error).message, curriculumId }, "[gamsat-seed-jobs] handing on to the next step failed");
-      return false;
-    }
-  };
+  if (!job?.active || job.token !== b.token) return false;
+  const held = job.step_started_at ? Date.parse(String(job.step_started_at)) : 0;
+  if (held && now - held < STEP_LEASE_MS) return false;
+  // Compare-and-set on the claim we read, so two calls in the same minute can't both win.
+  let q = db.from("gamsat_seed_jobs").update({ step_started_at: new Date(now).toISOString() })
+    .eq("curriculum_id", b.curriculumId).eq("token", b.token).eq("active", true);
+  q = job.step_started_at ? q.eq("step_started_at", String(job.step_started_at)) : q.is("step_started_at", null);
+  const { data } = await q.select("curriculum_id");
+  return ((data || []) as Obj[]).length === 1;
 }
 
 type StepDeps = {
-  next: (token: string) => Promise<boolean | void>;
   produce?: NonNullable<Parameters<typeof seedStep>[4]>["produce"];
   /** The batch itself (tests pass a stub). */
   step?: () => Promise<{ status: number; body: Obj }>;
-  sleep?: (ms: number) => Promise<void>;
 };
 
 /**
- * One step of a job's chain: run one batch for the first topic still under its
- * target, record progress, skip a topic that's stuck, and hand on to the next
- * step unless the job is done, stopped, restarted, or has failed three times.
+ * One step of a job: run one batch for the first topic still under its
+ * target, record progress, skip a topic that's stuck, and release the job's
+ * claim (the database starts the next step). Stops the job when it's done or
+ * has failed three times in a row.
  */
 export async function seedChainStep(db: SupabaseClient, curriculumId: string, token: string, now: number, deps: StepDeps): Promise<void> {
   const job = await loadJob(db, curriculumId);
   if (!job || !job.active || job.token !== token) return;
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
   const skip = Array.isArray(job.skip) ? (job.skip as string[]).map(String) : [];
   const state: JobState = { ...freshState(), ...((job.state as Partial<JobState> | null) || {}) };
   // Only the chain that owns the token writes (a restarted job's old step matches nothing).
-  const save = (fields: Obj) => db.from("gamsat_seed_jobs").update({ ...fields, heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+  // Every write also releases this step's claim, so the next minute's tick can start the next batch.
+  const save = (fields: Obj) => db.from("gamsat_seed_jobs").update({ ...fields, step_started_at: null, heartbeat_at: new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq("curriculum_id", curriculumId).eq("token", token).eq("active", true);
-  const handOnOrNote = async () => {
-    const ok = await deps.next(token);
-    if (ok === false) await save({ note: "Couldn't start the next batch. Seeding will show as stalled; press Resume." });
-  };
 
   let r: { status: number; body: Obj };
   try {
@@ -147,8 +130,6 @@ export async function seedChainStep(db: SupabaseClient, curriculumId: string, to
     logger.error({ err: message, curriculumId, errors }, "[gamsat-seed-jobs] step failed");
     if (errors >= ERROR_LIMIT) { await save({ active: false, state: { ...state, errors }, note: `Stopped after ${ERROR_LIMIT} failed batches in a row (${message})` }); return; }
     await save({ state: { ...state, errors }, note: `A batch failed (${message}); trying again shortly` });
-    await sleep(ERROR_WAIT_MS);
-    await handOnOrNote();
     return;
   }
   state.errors = 0;
@@ -157,7 +138,6 @@ export async function seedChainStep(db: SupabaseClient, curriculumId: string, to
     // A topic that can't be generated is passed over; anything else stops the job.
     if (b.topic && !skip.includes(String(b.topic))) {
       await save({ skip: [...skip, String(b.topic)], state, note: `${b.topic} skipped: ${b.error || "can't be generated"}` });
-      await handOnOrNote();
     } else {
       await save({ active: false, state, note: String(b.error || "Seeding stopped") });
     }
@@ -181,6 +161,4 @@ export async function seedChainStep(db: SupabaseClient, curriculumId: string, to
     state.last[topic] = liveSets;
   }
   await save({ skip: nextSkip, state, progress: { topic, liveSets, target: b.target ?? 30 }, note: b.busy ? `${topic}: another run is writing, waiting` : `${topic}: ${liveSets} of ${b.target ?? 30} sets` });
-  if (b.busy) await sleep(BUSY_WAIT_MS);
-  await handOnOrNote();
 }
