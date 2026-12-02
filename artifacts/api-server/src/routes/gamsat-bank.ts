@@ -7,7 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
-import { listMocks, createMock, publishPaper, mockItemStats } from "../lib/mock-papers";
+import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -138,12 +138,17 @@ router.get("/admin/mocks/:id/stats", async (req, res) => {
   }
 });
 
-// POST /api/admin/mocks/questions/:id/void — admins only (re-scoring arrives with mock scoring).
+// POST /api/admin/mocks/questions/:id/void — admins only; re-scores every attempt.
 router.post("/admin/mocks/questions/:id/void", async (req, res) => {
   const caller = await requireGamsatReviewer(req, res);
   if (!caller) return;
-  if (!caller.isAdmin) { res.status(403).json({ error: "Only admins void questions" }); return; }
-  res.status(501).json({ error: "Voiding arrives with mock scoring" });
+  try {
+    const r = await voidMockQuestion(getServiceClient(), caller, String(req.params.id));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] void failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 export default router;

@@ -260,3 +260,15 @@ export async function mockItemStats(db: SupabaseClient, paperId: string): Promis
   }
   return out;
 }
+
+/** Void a published mock question (it counts for nobody) and re-score every attempt at the paper (admins only). */
+export async function voidMockQuestion(db: SupabaseClient, caller: { isAdmin: boolean }, questionId: string): Promise<Result> {
+  if (!caller.isAdmin) return { status: 403, body: { error: "Only admins void questions" } };
+  const { data: q } = await db.from("mock_questions").select("id, paper_id").eq("id", questionId).maybeSingle();
+  if (!q) return { status: 404, body: { error: "Question not found" } };
+  await db.from("mock_questions").update({ voided_at: new Date().toISOString() }).eq("id", questionId);
+  const { rescoreAttempt } = await import("./mock-scoring");
+  const { data: attempts } = await db.from("mock_attempts").select("id").eq("paper_id", (q as Obj).paper_id as string).eq("sitting", "reasoning");
+  for (const a of (attempts || []) as Obj[]) await rescoreAttempt(db, String(a.id));
+  return { status: 200, body: { voided: questionId, rescored: (attempts || []).length } };
+}

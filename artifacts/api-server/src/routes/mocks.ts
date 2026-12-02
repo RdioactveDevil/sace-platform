@@ -6,6 +6,7 @@ import { Router, type Request, type Response } from "express";
 import { requireUser } from "../lib/auth";
 import { logger } from "../lib/logger";
 import { listMocksFor, startMockSitting, saveAnswers, saveEssays, submitCurrent, endMockBreak } from "../lib/mock-sitting";
+import { mockResult } from "../lib/mock-scoring";
 
 const router = Router();
 
@@ -30,5 +31,7 @@ router.put("/mocks/attempts/:id/answers", handle("save answers", (req, c) => sav
 router.put("/mocks/attempts/:id/essays", handle("save essays", (req, c) => saveEssays(c.admin, c, String(req.params.id), req.body, Date.now())));
 router.post("/mocks/attempts/:id/submit-section", handle("submit", (req, c) => submitCurrent(c.admin, c, String(req.params.id), Date.now())));
 router.post("/mocks/attempts/:id/end-break", handle("end break", (req, c) => endMockBreak(c.admin, c, String(req.params.id), Date.now())));
+
+router.get("/mocks/attempts/:id/result", handle("result", (req, c) => mockResult(c.admin, c, String(req.params.id), Date.now())));
 
 export default router;
