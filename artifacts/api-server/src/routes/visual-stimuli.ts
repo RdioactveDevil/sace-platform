@@ -40,7 +40,8 @@ router.post("/admin/visual-stimuli/search", async (req, res) => {
     const db = admin();
     const found = await searchCandidates(kind, theme, limit);
     const { data: used } = await db.from("passages").select("source_url").in("source_url", found.map((c) => c.sourceUrl));
-    const usedSet = new Set((used || []).map((r: { source_url: string }) => r.source_url));
+    const { data: usedInMocks } = await db.from("mock_passages").select("source_url").in("source_url", found.map((c) => c.sourceUrl));
+    const usedSet = new Set([...(used || []), ...(usedInMocks || [])].map((r: { source_url: string }) => r.source_url));
     const fresh = found.filter((c) => !usedSet.has(c.sourceUrl));
     const screened = await mapLimit(fresh, SCREEN_CONCURRENCY, async (c) => {
       try { return { ...c, verdict: await screenCandidate(c) }; }

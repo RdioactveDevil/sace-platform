@@ -106,9 +106,24 @@ function cleanQuotes(raw: unknown): Quote[] | null {
  * verified or given a source the reviewer checked (a URL).
  */
 export async function reviewTheme(db: SupabaseClient, id: string, body: unknown, reviewerId: string): Promise<Result> {
-  const b = (body || {}) as { quotes?: unknown; status?: unknown };
+  const b = (body || {}) as { quotes?: unknown; status?: unknown; mock?: { paperId?: unknown; task?: unknown } };
   const { data: row } = await db.from("writing_themes").select("*").eq("id", id).maybeSingle();
   if (!row) return { status: 404, body: { error: "Theme not found" } };
+  // Approving straight into a mock: the theme must be unseen (never approved for practice).
+  let mockSlot: { paperId: string; column: "theme_a_id" | "theme_b_id" } | null = null;
+  if (b.mock !== undefined) {
+    const paperId = String(b.mock?.paperId || "");
+    const task = b.mock?.task;
+    if (b.status !== "approved" || (task !== "A" && task !== "B")) return { status: 400, body: { error: "Approving into a mock needs status approved and task A or B" } };
+    if (task !== (row as { task: string }).task) return { status: 400, body: { error: `This is a Task ${(row as { task: string }).task} theme` } };
+    if ((row as { status: string }).status === "approved") return { status: 409, body: { error: "This theme is already in practice, so it can't be held back for a mock" } };
+    const { data: paper } = await db.from("mock_papers").select("*").eq("id", paperId).maybeSingle();
+    if (!paper) return { status: 404, body: { error: "Mock paper not found" } };
+    const column = task === "A" ? "theme_a_id" : "theme_b_id";
+    if ((paper as Record<string, unknown>).status !== "draft") return { status: 409, body: { error: "That mock is already published" } };
+    if ((paper as Record<string, unknown>)[column]) return { status: 409, body: { error: `That mock already has a Task ${task} theme` } };
+    mockSlot = { paperId, column };
+  }
   const update: Record<string, unknown> = {};
   let quotes = (row as { quotes: Quote[] }).quotes;
   if (b.quotes !== undefined) {
@@ -131,8 +146,17 @@ export async function reviewTheme(db: SupabaseClient, id: string, body: unknown,
     update.reviewed_by = reviewerId;
   }
   if (!Object.keys(update).length) return { status: 400, body: { error: "Nothing to change" } };
+  if (mockSlot) update.mock_paper_id = mockSlot.paperId;
   const { error } = await db.from("writing_themes").update(update).eq("id", id);
   if (error) return { status: 500, body: { error: error.message } };
+  if (mockSlot) {
+    // Fill the slot only if it is still empty (a second reviewer loses, and the theme goes back to waiting).
+    const { data: set } = await db.from("mock_papers").update({ [mockSlot.column]: id }).eq("id", mockSlot.paperId).is(mockSlot.column, null).select("id");
+    if (!set || !(set as unknown[]).length) {
+      await db.from("writing_themes").update({ status: "draft", mock_paper_id: null, reviewed_at: null, reviewed_by: null }).eq("id", id);
+      return { status: 409, body: { error: "That mock already has a theme for this task" } };
+    }
+  }
   return { status: 200, body: { ok: true } };
 }
 
@@ -144,7 +168,9 @@ export async function reviewTheme(db: SupabaseClient, id: string, body: unknown,
 export async function pickTheme(db: SupabaseClient, task: Task, userId: string, random: () => number = Math.random): Promise<{ id: string; prompt: string } | null> {
   const { data, error } = await db.from("writing_themes").select("*").eq("task", task).eq("status", "approved");
   if (error || !Array.isArray(data) || !data.length) return null;
-  const themes = data as Array<{ id: string; theme: string; quotes: Quote[] }>;
+  // Themes held back for a mock paper are never served in practice.
+  const themes = (data as Array<{ id: string; theme: string; quotes: Quote[]; mock_paper_id?: string | null }>).filter((t) => !t.mock_paper_id);
+  if (!themes.length) return null;
   const { data: attempts } = await db.from("writing_attempts").select("prompt").eq("user_id", userId);
   const written = ((attempts || []) as Array<{ prompt?: string }>).map((a) => a.prompt || "");
   const unseen = themes.filter((t) => !written.some((p) => p.startsWith(`${t.theme}\n`)));

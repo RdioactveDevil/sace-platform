@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { adminApiGet, adminApiPatch, adminApiPost } from '../lib/adminApi'
 import { themeReady, themeCounts, THEMES_PER_TASK } from '../lib/writingThemes'
+import { themeSlots } from '../lib/mockAdmin'
 import { ui, chip, btn, note, FONT_B } from '../lib/adminUi'
 
 // Section 2 theme bank: generate Task A / Task B themes (each quotation looked
 // up on Wikiquote), fix any quote that couldn't be verified by replacing it or
 // pasting a source you checked, then approve. Essay Marker uses approved themes.
 
-function ThemeCard({ theme, onChanged }) {
+function ThemeCard({ theme, onChanged, mocks = [] }) {
   const [quotes, setQuotes] = useState(theme.quotes || [])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const dirty = JSON.stringify(quotes) !== JSON.stringify(theme.quotes || [])
   const setQ = (i, k, v) => setQuotes(qs => qs.map((q, j) => (j === i ? { ...q, [k]: v, ...(k !== 'source_url' ? { verified: false } : {}) } : q)))
-  const save = async (status) => {
+  const save = async (status, mockPaperId) => {
     setBusy(true); setErr('')
     try {
-      await adminApiPatch(`/api/admin/writing-themes/${theme.id}`, { ...(dirty ? { quotes } : {}), ...(status ? { status } : {}) })
+      await adminApiPatch(`/api/admin/writing-themes/${theme.id}`, { ...(dirty ? { quotes } : {}), ...(status ? { status } : {}), ...(mockPaperId ? { mock: { paperId: mockPaperId, task: theme.task } } : {}) })
       onChanged()
     } catch (e) { setErr(e.message) }
     setBusy(false)
@@ -46,6 +47,9 @@ function ThemeCard({ theme, onChanged }) {
       {err && <div role="alert" style={note('danger')}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {theme.status !== 'approved' && <button type="button" style={btn('primary', busy || !themeReady(quotes))} disabled={busy || !themeReady(quotes)} onClick={() => save('approved')}>Approve</button>}
+        {theme.status === 'draft' && themeSlots(mocks, theme.task).map(s => (
+          <button key={s.paperId} type="button" title="Hold this theme back for the mock: it never appears in Essay Marker" style={btn('secondary', busy || !themeReady(quotes))} disabled={busy || !themeReady(quotes)} onClick={() => save('approved', s.paperId)}>{s.label}</button>
+        ))}
         {dirty && <button type="button" style={btn('secondary', busy)} disabled={busy} onClick={() => save(null)}>Save changes</button>}
         {theme.status !== 'rejected' && <button type="button" style={{ ...btn('danger', busy), marginLeft: 'auto' }} disabled={busy} onClick={() => save('rejected')}>Reject</button>}
       </div>
@@ -60,8 +64,11 @@ export default function ThemeReview() {
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
 
+  const [mocks, setMocks] = useState([])
   const load = useCallback(async () => {
     try { setThemes((await adminApiGet('/api/admin/writing-themes')).themes || []) } catch (e) { setErr(e.message) }
+    // Mock papers needing a theme (empty before mocks exist).
+    adminApiGet('/api/admin/mocks').then(r => setMocks(r.mocks || [])).catch(() => setMocks([]))
   }, [])
   useEffect(() => { load() }, [load])
 
@@ -90,7 +97,7 @@ export default function ThemeReview() {
         {['draft', 'approved', 'rejected'].map(s => <button key={s} type="button" style={chip(show === s)} onClick={() => setShow(s)}>{s === 'draft' ? 'Waiting' : s === 'approved' ? 'Approved' : 'Rejected'} ({themes.filter(t => t.status === s).length})</button>)}
       </div>
       {!shown.length && <div style={ui.empty}>No themes here.</div>}
-      {shown.map(t => <ThemeCard key={`${t.id}-${t.status}`} theme={t} onChanged={load} />)}
+      {shown.map(t => <ThemeCard key={`${t.id}-${t.status}`} theme={t} onChanged={load} mocks={mocks} />)}
     </div>
   )
 }

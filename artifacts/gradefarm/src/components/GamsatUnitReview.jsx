@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getDraftQuestions, updatePendingDraft } from '../lib/adminDb'
-import { adminApiPost } from '../lib/adminApi'
+import { adminApiGet, adminApiPost } from '../lib/adminApi'
+import { destinationOptions, sectionOf } from '../lib/mockAdmin'
 import { confirmDialog } from '../lib/dialog'
 import { groupUnits, sortUnits, questionFlags, bulkApprovable, editPatch, readyToPublish, disputed, FLAG_LABEL } from '../lib/unitReview'
 import { skillListForSubject } from '../lib/gamsatSkills'
@@ -77,6 +78,10 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
   const [messages, setMessages] = useState({})   // unit key → { tone, text }
   const [editing, setEditing] = useState(null)
   const [focus, setFocus] = useState(0)
+  const [mocks, setMocks] = useState([])        // draft mock papers a unit can be published into
+  const [dest, setDest] = useState({})          // unit key → 'bank' or a mock paper id
+  const loadMocks = useCallback(() => adminApiGet('/api/admin/mocks').then(r => setMocks(r.mocks || [])).catch(() => setMocks([])), [])
+  useEffect(() => { loadMocks() }, [loadMocks])
 
   const load = useCallback(async () => {
     setError('')
@@ -86,21 +91,33 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
 
   const units = useMemo(() => (drafts ? sortUnits(groupUnits(drafts)) : []), [drafts])
   const say = (key, tone, text) => setMessages(m => ({ ...m, [key]: { tone, text } }))
+  // Where a unit goes when published: the chosen option, else the first offered (the suggested mock, or the bank).
+  const optionsFor = (unit) => destinationOptions(mocks, sectionOf(subject), unit.questions[0]?.topic, unit.questions.filter(q => q.decision !== 'reject').length)
+  const destinationFor = (unit) => {
+    const options = optionsFor(unit)
+    return options.some(o => o.value === dest[unit.key]) ? dest[unit.key] : options[0].value
+  }
+  const published = (unit, r) => {
+    const where = r.destination ? (mocks.find(m => m.id === r.destination)?.name || 'the mock') : 'the live bank'
+    say(unit.key, 'success', `Published ${r.published} question${r.published === 1 ? '' : 's'} to ${where}.`)
+    if (r.destination) loadMocks()
+  }
 
   // Record decisions; once every question in a unit is decided, publish it.
   const decide = async (unit, ids, decision) => {
     setBusy(unit.key)
     try {
-      for (const id of ids) await adminApiPost(`/api/admin/gamsat/drafts/${id}/decision`, { decision })
+      const destination = destinationFor(unit)
+      for (const id of ids) {
+        const r = await adminApiPost(`/api/admin/gamsat/drafts/${id}/decision`, { decision, ...(unit.passageId ? {} : { destination }) })
+        if (!unit.passageId && decision === 'approve') published(unit, r)
+      }
       const decided = new Map(unit.questions.map(q => [q.id, q.decision || null]))
       ids.forEach(id => decided.set(id, decision))
       if (unit.passageId && [...decided.values()].every(Boolean)) {
         try {
-          const r = await adminApiPost(`/api/admin/gamsat/units/${unit.passageId}/publish`, {})
-          say(unit.key, 'success', `Published ${r.published} question${r.published === 1 ? '' : 's'}.`)
+          published(unit, await adminApiPost(`/api/admin/gamsat/units/${unit.passageId}/publish`, { destination }))
         } catch (e) { say(unit.key, 'danger', e.message) }
-      } else if (!unit.passageId && decision === 'approve') {
-        say(unit.key, 'success', 'Published.')
       }
       await load()
     } catch (e) {
@@ -140,8 +157,7 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
   const publish = async (unit) => {
     setBusy(unit.key)
     try {
-      const r = await adminApiPost(`/api/admin/gamsat/units/${unit.passageId}/publish`, {})
-      say(unit.key, 'success', `Published ${r.published} question${r.published === 1 ? '' : 's'}.`)
+      published(unit, await adminApiPost(`/api/admin/gamsat/units/${unit.passageId}/publish`, { destination: destinationFor(unit) }))
       await load()
     } catch (e) { say(unit.key, 'danger', e.message) }
     setBusy('')
@@ -211,6 +227,12 @@ export default function GamsatUnitReview({ subject, theme = 'dark' }) {
               </div>
             ))}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--t-border)', paddingTop: 12 }}>
+              <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>
+                Publish to
+                <select aria-label="Publish to" value={destinationFor(unit)} onChange={e => setDest(d => ({ ...d, [unit.key]: e.target.value }))} style={{ ...ui.input, padding: '6px 8px' }}>
+                  {optionsFor(unit).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </label>
               {readyToPublish(unit)
                 ? <button type="button" style={btn('primary', !!busy)} disabled={!!busy} onClick={() => publish(unit)}>Publish unit</button>
                 : <button type="button" style={btn('primary', !!busy)} disabled={!!busy} onClick={() => approveUnit(unit)}>Approve unit</button>}

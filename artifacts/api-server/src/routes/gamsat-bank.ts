@@ -7,6 +7,7 @@ import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
 import { publishUnit, decideDraft } from "../lib/unit-publish";
+import { listMocks, createMock, publishPaper, mockItemStats, voidMockQuestion, mockUnits, removeMockUnit } from "../lib/mock-papers";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -65,7 +66,8 @@ router.post("/admin/gamsat/units/:passageId/publish", async (req, res) => {
   try {
     const db = getServiceClient();
     if (!(await gamsatGate(caller, db, { passageId: req.params.passageId }))) { res.status(403).json(FORBIDDEN); return; }
-    const r = await publishUnit(db, req.params.passageId, caller.userId);
+    const destination = typeof req.body?.destination === "string" && req.body.destination ? req.body.destination : "bank";
+    const r = await publishUnit(db, req.params.passageId, caller.userId, destination);
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] publish failed");
@@ -84,6 +86,91 @@ router.post("/admin/gamsat/drafts/:id/decision", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err }, "[gamsat-bank] decision failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks — every mock paper with its fill.
+router.get("/admin/mocks", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ mocks: await listMocks(getServiceClient()) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] list mocks failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks { name } — admins only.
+router.post("/admin/mocks", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await createMock(getServiceClient(), caller, req.body);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] create mock failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks/:id/publish — admins only; 409 with reasons when not ready.
+router.post("/admin/mocks/:id/publish", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await publishPaper(getServiceClient(), caller, req.params.id);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] publish mock failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks/:id/units — the units in a paper (for taking one back out of a draft).
+router.get("/admin/mocks/:id/units", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ units: await mockUnits(getServiceClient(), String(req.params.id)) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] mock units failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// DELETE /api/admin/mocks/:id/units/:key — admins only; draft papers only.
+router.delete("/admin/mocks/:id/units/:key", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await removeMockUnit(getServiceClient(), caller, String(req.params.id), String(req.params.key));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] remove mock unit failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// GET /api/admin/mocks/:id/stats — per-question share correct among the cohort.
+router.get("/admin/mocks/:id/stats", async (req, res) => {
+  if (!(await requireGamsatReviewer(req, res))) return;
+  try {
+    res.json({ items: await mockItemStats(getServiceClient(), req.params.id) });
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] mock stats failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/mocks/questions/:id/void — admins only; re-scores every attempt.
+router.post("/admin/mocks/questions/:id/void", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const r = await voidMockQuestion(getServiceClient(), caller, String(req.params.id));
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] void failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });

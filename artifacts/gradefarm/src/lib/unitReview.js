@@ -72,6 +72,7 @@ export const FLAG_LABEL = {
   stimulus_not_needed: "Doesn't need the stimulus",
   ambiguous_best_answer: 'Two answers are defensible',
   low_exam_score: 'Low exam-likeness score',
+  below_reference_level: 'Easier than the ACER practice papers',
 }
 
 /** Fields a reviewer can edit on a draft; nothing else (status, decision, checks) is written from the editor. */
