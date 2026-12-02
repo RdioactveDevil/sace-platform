@@ -9,6 +9,7 @@ import GraphEditor from './GraphEditor'
 import { adminApiPost } from '../lib/adminApi'
 import { confirmDialog } from '../lib/dialog'
 import { liveWarning, needsRecheck, afterRecheck, withStimulusDiagram } from '../lib/graphEditor'
+import { isGamsatDraft, decideInQueue } from '../lib/reviewAccess'
 import { skillListForSubject } from '../lib/gamsatSkills'
 import { toggleSkill, MAX_SKILLS } from '../lib/skillChips'
 import { Check, X } from 'lucide-react'
@@ -245,6 +246,15 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
       if (editState && String(editState.id) === String(draftId)) {
         await upsertDraftQuestion(editState)
       }
+      // GAMSAT drafts go through the server, which publishes a unit only once all its questions are decided.
+      if (target && isGamsatDraft(target)) {
+        const message = await decideInQueue(target, 'approve', adminApiPost)
+        closePanel()
+        setActionOk(message)
+        await load({ skipLoading: true })
+        onChange?.()
+        return
+      }
       await approveDraftQuestion(draftId, profile.id)
       setChecked(prev => {
         const next = new Set(prev)
@@ -269,6 +279,15 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     setActionError(null)
     setActionOk(null)
     try {
+      const target = drafts.find(d => String(d.id) === String(draftId))
+      if (target && isGamsatDraft(target)) {
+        const message = await decideInQueue(target, 'reject', adminApiPost)
+        closePanel()
+        setActionOk(message)
+        await load({ skipLoading: true })
+        onChange?.()
+        return
+      }
       await rejectDraftQuestion(draftId, profile.id)
       setChecked(prev => {
         const next = new Set(prev)
@@ -296,7 +315,10 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
     setActionError(null)
     setActionOk(null)
     let failed = 0
-    for (const id of ids) {
+    // GAMSAT drafts are approved in the GAMSAT bank's unit review, never in bulk here.
+    const gamsat = new Set(drafts.filter(d => isGamsatDraft(d)).map(d => String(d.id)))
+    const skipped = ids.filter(id => gamsat.has(String(id))).length
+    for (const id of ids.filter(i => !gamsat.has(String(i)))) {
       try {
         await approveDraftQuestion(id, profile.id)
       } catch (e) {
@@ -310,6 +332,8 @@ export default function AdminReviewScreen({ profile, onChange, subject: fixedSub
       setActionError(
         `${failed} of ${total} could not be approved. Open the browser console for details, or check Supabase RLS on the questions table.`
       )
+    } else if (skipped) {
+      setActionOk(`Published ${total - skipped} question(s). ${skipped} GAMSAT question(s) skipped: approve those in Questions › GAMSAT bank, a unit at a time.`)
     } else {
       setActionOk(`Published ${total} question(s) to the live bank.`)
     }
