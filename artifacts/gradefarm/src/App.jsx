@@ -35,6 +35,8 @@ import { TUTOR_NAV, ADMIN_NAV, workspaceForPath, sectionForPortalPath, PORTAL_BA
 import AdminRoute        from './components/AdminRoute'
 import ReviewerRoute     from './components/ReviewerRoute'
 import ReviewScreen      from './components/ReviewScreen'
+import MocksScreen       from './components/MocksScreen'
+import { isGamsatSubject } from './lib/mockSitting'
 import TutorRoute        from './components/TutorRoute'
 import { applySoundsSetting } from './lib/sounds'
 import InfinityLoader from './components/InfinityLoader'
@@ -767,6 +769,7 @@ function PhoneHome({ theme, profile, subject, onChangeSubject }) {
     { id: 'lessons', label: 'Lessons', icon: <NavIcon name="learn" size={26} />, path: '/learn', learn: 'lesson' },
     subjectHasFeature(subject, 'test_maker') && { id: 'exams', label: 'Exams', icon: <NavIcon name="exam" size={26} />, path: '/exams' },
     subjectHasFeature(subject, 'essay_marker') && { id: 'essay', label: 'Essay Marker', icon: <NavIcon name="pen" size={26} />, path: '/essay-lab' },
+    isGamsatSubject(subject) && { id: 'mocks', label: 'GAMSAT mocks', icon: <NavIcon name="exam" size={26} />, path: '/mocks' },
     writingSubjectFor(subject) && { id: 'writing', label: 'Writing', icon: icon(NotebookPen), path: '/writing/essay' },
     hasTutoring && { id: 'tutor', label: 'Your tutor', icon: <NavIcon name="video" size={26} />, path: '/portal', badge: unread },
   ].filter(Boolean)
@@ -1986,6 +1989,19 @@ function AppInner() {
                 </div>
               </AppShell>
             : <Navigate to="/question-bank" replace />
+        } />
+      ))}
+
+      {/* GAMSAT mocks: the server checks access to both GAMSAT sections. */}
+      {['/mocks', '/mocks/:paperId/:sitting'].map(path => (
+        <Route key={path} path={path} element={
+          !(user && profile)
+            ? <Navigate to="/home" replace />
+            : <AppShell {...shellProps}>
+                <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+                  <MocksScreen theme={theme} />
+                </div>
+              </AppShell>
         } />
       ))}
 

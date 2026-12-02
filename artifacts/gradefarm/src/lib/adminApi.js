@@ -39,6 +39,11 @@ export async function adminApiGet(path) {
   return adminApi('GET', path)
 }
 
+/** PUT a same-origin /api/* route with a JSON body. */
+export async function adminApiPut(path, body) {
+  return adminApi('PUT', path, body)
+}
+
 /** PATCH a same-origin /api/* route with a JSON body. */
 export async function adminApiPatch(path, body) {
   return adminApi('PATCH', path, body)
