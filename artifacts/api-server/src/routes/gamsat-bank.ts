@@ -6,6 +6,7 @@ import { requireGamsatReviewer, getServiceClient } from "../lib/auth";
 import { gamsatGate } from "../lib/gamsat-access";
 import { bankStatus, setTopicTarget, fillStep } from "../lib/gamsat-bank";
 import { logger } from "../lib/logger";
+import { publishUnit, decideDraft } from "../lib/unit-publish";
 
 const router = Router();
 const FORBIDDEN = { error: "Forbidden: GAMSAT subjects only" };
@@ -53,6 +54,36 @@ router.post("/admin/gamsat/fill", async (req, res) => {
     res.status(r.status).json(r.body);
   } catch (err) {
     logger.error({ err, topicId }, "[gamsat-bank] fill failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/units/:passageId/publish — publish a fully decided unit.
+router.post("/admin/gamsat/units/:passageId/publish", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const db = getServiceClient();
+    if (!(await gamsatGate(caller, db, { passageId: req.params.passageId }))) { res.status(403).json(FORBIDDEN); return; }
+    const r = await publishUnit(db, req.params.passageId, caller.userId);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] publish failed");
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+// POST /api/admin/gamsat/drafts/:id/decision { decision: 'approve' | 'reject' | null }
+router.post("/admin/gamsat/drafts/:id/decision", async (req, res) => {
+  const caller = await requireGamsatReviewer(req, res);
+  if (!caller) return;
+  try {
+    const db = getServiceClient();
+    if (!(await gamsatGate(caller, db, { draftId: req.params.id }))) { res.status(403).json(FORBIDDEN); return; }
+    const r = await decideDraft(db, req.params.id, req.body, caller.userId);
+    res.status(r.status).json(r.body);
+  } catch (err) {
+    logger.error({ err }, "[gamsat-bank] decision failed");
     res.status(500).json({ error: (err as Error).message });
   }
 });
