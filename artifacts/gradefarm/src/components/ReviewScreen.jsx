@@ -2,8 +2,12 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import GamsatBankBoard from './GamsatBankBoard'
 import GamsatUnitReview from './GamsatUnitReview'
 import ThemeReview from './ThemeReview'
+import MockAdmin from './MockAdmin'
 
-const SECTION_2_TAB = [{ id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> }]
+const extraTabs = (profile) => [
+  { id: 'section2', label: 'GAMSAT Section 2 themes', render: () => <ThemeReview /> },
+  { id: 'mocks', label: 'Mock papers', render: () => <MockAdmin profile={profile} /> },
+]
 import { btn, FONT_B } from '../lib/adminUi'
 
 // /review: the GAMSAT bank board and unit review, for GAMSAT reviewers (and
@@ -21,7 +25,7 @@ export default function ReviewScreen({ profile, theme }) {
           <GamsatUnitReview subject={reviewing} theme={theme} />
         </div>
       ) : (
-        <GamsatBankBoard profile={profile} theme={theme} extraTabs={SECTION_2_TAB} onReviewUnits={(subject) => navigate(`/review?subject=${encodeURIComponent(subject)}`)} />
+        <GamsatBankBoard profile={profile} theme={theme} extraTabs={extraTabs(profile)} onReviewUnits={(subject) => navigate(`/review?subject=${encodeURIComponent(subject)}`)} />
       )}
     </div>
   )
