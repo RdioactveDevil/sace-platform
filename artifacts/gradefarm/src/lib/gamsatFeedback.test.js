@@ -47,3 +47,10 @@ test('a student with no GAMSAT data at all has an empty page', async () => {
   assert.equal(hasGamsatData({ ...empty, mocks: [{ paperId: 'm' }] }), true)
   assert.equal(hasGamsatData(null), false)
 })
+
+test('a skill practice session opens in that section\'s subject', async () => {
+  const { practiceSession } = await import('./gamsatFeedback.js')
+  assert.deepEqual(practiceSession({ ids: ['g1', 'g2'], subject: 'GAMSAT Section 3' }), { mode: 'review', reviewIds: ['g1', 'g2'], subtopics: [], subject: 'GAMSAT Section 3' })
+  assert.equal(practiceSession({ ids: [] }), null)
+  assert.equal(practiceSession(null), null)
+})

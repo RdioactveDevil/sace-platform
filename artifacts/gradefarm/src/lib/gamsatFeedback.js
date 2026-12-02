@@ -50,3 +50,9 @@ export function hasGamsatData(d) {
   return (e.s1?.answered || 0) + (e.s3?.answered || 0) + (e.s2?.essays || 0) > 0
     || (d.skills || []).length > 0 || (d.mocks || []).length > 0 || (d.essays || []).length > 0
 }
+
+/** The practice session for a skill: those question ids, in the subject they come from (null when there are none). */
+export function practiceSession(r) {
+  if (!r?.ids?.length) return null
+  return { mode: 'review', reviewIds: r.ids, subtopics: [], ...(r.subject ? { subject: r.subject } : {}) }
+}

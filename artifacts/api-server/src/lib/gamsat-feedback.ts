@@ -117,7 +117,8 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
       const r = secs[sec];
       if (!r) continue;
       points[sec].push({ score: r.score, finishedAt: r.submittedAt, first: !!a.first_attempt });
-      if (r.submittedAt >= windowFrom) mockItems.push(...r.items);
+      // Skills count a mock's questions once: first attempts only (retakes repeat seen questions).
+      if (a.first_attempt && r.submittedAt >= windowFrom) mockItems.push(...r.items);
     }
   }
 
@@ -176,8 +177,8 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
       s2Score = b.A != null && b.B != null ? (b.A + b.B) / 2 : null;
       const w: Obj = { s2: s2Score, ...(showIds ? { attemptId: String(firstW.id) } : {}) };
       if (s2Score != null) {
-        const cohort = (await cohortAttempts(db, pid, "writing")).map(writingBands).filter((b2) => b2.A != null && b2.B != null).map((b2) => ((b2.A as number) + (b2.B as number)) / 2);
-        if (cohort.length >= COHORT_MIN) w.percentile = percentile(s2Score, cohort);
+        const cohort = await cohortFor(db, pid, questionsByPaper.get(pid) || [], now);
+        if (cohort.s2.length >= COHORT_MIN) w.percentile = percentile(s2Score, cohort.s2);
       }
       line.writing = w;
     }
@@ -187,8 +188,8 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
       if (s2Score != null && r1 && r3) {
         const score = overallScore(r1.score, s2Score, r3.score);
         const overall: Obj = { score };
-        const pct = await overallPercentile(db, pid, score, questionsByPaper.get(pid) || [], now);
-        if (pct != null) overall.percentile = pct;
+        const cohort = await cohortFor(db, pid, questionsByPaper.get(pid) || [], now);
+        if (cohort.overalls.length >= COHORT_MIN) overall.percentile = percentile(score, cohort.overalls);
         line.overall = overall;
       }
     }
@@ -222,8 +223,19 @@ export async function gamsatFeedback(db: SupabaseClient, caller: Who, studentId:
   return { status: 200, body: { estimates, target, skills, mocks, essays, criteriaAverages, viewer: { canEdit, isAdmin: caller.isAdmin } } };
 }
 
-/** The overall score's percentile among candidates with both first sittings in the cohort (null below 50). */
-async function overallPercentile(db: SupabaseClient, paperId: string, score: number, questions: Obj[], now: number): Promise<number | null> {
+// A paper's cohort scores for percentiles: Section 2 of every finished first
+// Writing sitting, and the overall of everyone with both first sittings.
+// Fetched once per paper and kept for ten minutes, so page loads don't pull
+// whole cohorts (essay texts included) every time.
+const COHORT_TTL = 10 * 60_000;
+type CohortScores = { at: number; s2: number[]; overalls: number[] };
+const cohortCache = new Map<string, CohortScores>();
+
+export function clearCohortCache(): void { cohortCache.clear(); }
+
+async function cohortFor(db: SupabaseClient, paperId: string, questions: Obj[], now: number): Promise<CohortScores> {
+  const hit = cohortCache.get(paperId);
+  if (hit && now >= hit.at && now - hit.at < COHORT_TTL) return hit;
   const writing = new Map<string, number>();
   for (const a of await cohortAttempts(db, paperId, "writing")) {
     const b = writingBands(a);
@@ -236,7 +248,9 @@ async function overallPercentile(db: SupabaseClient, paperId: string, score: num
     if (w == null || !secs.s1 || !secs.s3) continue;
     overalls.push(overallScore(secs.s1.score, w, secs.s3.score));
   }
-  return overalls.length >= COHORT_MIN ? percentile(score, overalls) : null;
+  const entry = { at: now, s2: [...writing.values()], overalls };
+  cohortCache.set(paperId, entry);
+  return entry;
 }
 
 /** Set the caller's own target overall score (an integer 0–100). */
@@ -261,12 +275,15 @@ const RECENT_CORRECT_DAYS = 60;
  * first, then units with a wrong latest answer, then units last got right more
  * than 60 days ago; units all right within 60 days are left out.
  */
-export async function practiceSet(db: SupabaseClient, userId: string, skill: string, now: number): Promise<{ ids: string[] }> {
+export async function practiceSet(db: SupabaseClient, userId: string, skill: string, now: number): Promise<{ ids: string[]; subject?: string }> {
   const section = skillSection(skill);
   if (!section) return { ids: [] };
   const { data: curricula } = await db.from("curricula").select("id, name").eq("level_label", "GAMSAT");
-  const curriculumIds = ((curricula || []) as Obj[]).filter((c) => sectionOf(String(c.name)) === section).map((c) => String(c.id));
+  const matching = ((curricula || []) as Obj[]).filter((c) => sectionOf(String(c.name)) === section);
+  const curriculumIds = matching.map((c) => String(c.id));
   if (!curriculumIds.length) return { ids: [] };
+  // The subject practice switches to, so the session loads this section's bank.
+  const subject = String(matching[0].name);
   const all: Obj[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data } = await db.from("questions").select("id, skills, passage_id, set_position").in("curriculum_id", curriculumIds).range(from, from + PAGE - 1);
@@ -315,7 +332,7 @@ export async function practiceSet(db: SupabaseClient, userId: string, skill: str
     if (ids.length >= PRACTICE_SET) break;
     ids.push(...u.ids);
   }
-  return { ids };
+  return { ids, subject };
 }
 
 function skillSection(skill: string): Section | null {

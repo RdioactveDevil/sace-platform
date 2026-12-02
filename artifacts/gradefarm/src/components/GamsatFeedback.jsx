@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { adminApiGet, adminApiPut } from '../lib/adminApi'
-import { estimateTile, gapLabel, trendGlyph, hasGamsatData } from '../lib/gamsatFeedback'
+import { estimateTile, gapLabel, trendGlyph, hasGamsatData, practiceSession } from '../lib/gamsatFeedback'
 import { ordinal } from '../lib/mockResults'
 import { ui, btn, note, FONT_B } from '../lib/adminUi'
 
@@ -68,7 +68,8 @@ export default function GamsatFeedback({ mode = 'student', studentId = null, stu
     setBusy(true); setMsg('')
     try {
       const r = await adminApiGet(`/api/gamsat/feedback/practice?skill=${encodeURIComponent(s.id)}`)
-      if (r.ids?.length) onStartSession?.({ mode: 'review', reviewIds: r.ids, subtopics: [] })
+      const session = practiceSession(r)
+      if (session) onStartSession?.(session)
       else setMsg(`No more questions on ${s.name} right now.`)
     } catch (e) { setMsg(e.message) }
     setBusy(false)

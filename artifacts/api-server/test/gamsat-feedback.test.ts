@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gamsatFeedback, setTarget } from "../src/lib/gamsat-feedback.ts";
+import { gamsatFeedback, setTarget, clearCohortCache } from "../src/lib/gamsat-feedback.ts";
 import { percentile } from "../src/lib/mock-scoring.ts";
 import { fakeSupabase, type FakeDb } from "./fake-supabase.ts";
 
@@ -134,12 +134,14 @@ test("Section 2 and overall percentiles need the cohort", async () => {
     state: { section: "done", sections: {} }, essays: { A: { text: "t", band: a }, B: { text: "t", band: b } }, finished_at: iso(T - 20 * D), created_at: iso(T - 20 * D) });
   const others = Array.from({ length: 48 }, (_, i) => writing(`c${i}`, 40 + (i % 30), 45 + (i % 20)));
   const mine = writing("A", 64, 60);
+  clearCohortCache();
   const db49 = fakeSupabase(world({ mock_attempts: [mine, ...others] }));
   const line49 = ((await gamsatFeedback(db49, who(db49, "A"), "A", T)).body.mocks as Obj[])[0];
   assert.equal((line49.writing as Obj).s2, 62);
   assert.equal((line49.writing as Obj).percentile, undefined);
   const fiftieth = writing("c48", 70, 70);
   const all = [mine, ...others, fiftieth];
+  clearCohortCache();
   const db50 = fakeSupabase(world({ mock_attempts: all }));
   const line50 = ((await gamsatFeedback(db50, who(db50, "A"), "A", T)).body.mocks as Obj[])[0];
   const s2s = all.map((a) => ((a.essays.A.band as number) + (a.essays.B.band as number)) / 2);
