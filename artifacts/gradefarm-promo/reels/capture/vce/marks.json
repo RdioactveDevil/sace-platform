@@ -1,0 +1,72 @@
+{
+  "course": "VCE Mathematical Methods Units 1/2",
+  "viewport": {
+    "w": 390,
+    "h": 844,
+    "dpr": 3
+  },
+  "stills": {
+    "home": "home.png",
+    "question": "question.png",
+    "bare": "answer-bare.png",
+    "annotating": "annotating.png",
+    "clean": "mark-0.png",
+    "marks": [
+      "mark-1.png",
+      "mark-2.png"
+    ],
+    "solution": "solution.png"
+  },
+  "marks": [
+    {
+      "kind": "box",
+      "note": "Equation has x and a; a is the unknown to find",
+      "mark": {
+        "x": 25,
+        "y": 221.8,
+        "w": 189.8,
+        "h": 27
+      },
+      "noteBox": {
+        "x": 30.9,
+        "y": 194.5,
+        "w": 320.4,
+        "h": 26.5
+      }
+    },
+    {
+      "kind": "underline",
+      "note": "Leave as a fraction, not a decimal",
+      "mark": {
+        "x": 127.2,
+        "y": 547.6,
+        "w": 89.5,
+        "h": 26
+      },
+      "noteBox": {
+        "x": 57.1,
+        "y": 521,
+        "w": 229.8,
+        "h": 25.2
+      }
+    }
+  ],
+  "courseBox": {
+    "x": 17,
+    "y": 160,
+    "w": 356,
+    "h": 299
+  },
+  "questionBox": {
+    "x": 14,
+    "y": 238.1,
+    "w": 362,
+    "h": 418.7
+  },
+  "answer": {
+    "x": 31,
+    "y": 669.3,
+    "w": 41.5,
+    "h": 18
+  }
+}
