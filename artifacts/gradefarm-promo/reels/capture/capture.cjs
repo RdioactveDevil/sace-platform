@@ -214,31 +214,62 @@ async function quizSteps(p, V, v, out, shot, meta, blocked) {
   if (blocked.length) console.log(v, 'blocked (expected: the app tried to write more questions):\n  ' + blocked.join('\n  '))
 }
 
+// The demo's answer key, read from the Features page source: question maths → correct option.
+function iqAnswerKey() {
+  const src = fs.readFileSync(path.join(__dirname, '../../../gradefarm/src/components/FeaturesPage.jsx'), 'utf8')
+  const key = {}
+  for (const m of src.matchAll(/m: '([^']+)'[^\n]*?o: \[([^\]]+)\], a: (\d)/g)) {
+    const opts = [...m[2].matchAll(/'([^']*)'/g)].map(x => x[1])
+    key[m[1]] = opts[+m[3]]
+  }
+  return key
+}
+
 async function captureIq(browser, out) {
+  const KEY = iqAnswerKey()
   const { ctx } = await context(browser, null)
   const p = await ctx.newPage()
-  await p.goto(SITE + '/features', { waitUntil: 'networkidle' })
-  await p.evaluate(() => document.fonts.ready)
-  const panel = p.locator('section, div').filter({ has: p.getByText('Infinite Questions', { exact: true }) }).filter({ has: p.getByRole('button') }).last()
-  await panel.scrollIntoViewIfNeeded()
-  const status = () => panel.innerText()
-  let i = 0, writing = -1, added = -1, until = Infinity
-  const grab = async () => { await panel.screenshot({ path: path.join(out, `frame-${String(i).padStart(3, '0')}.png`) }); i++ }
-  // Answer, press Next, repeat until a refill starts; record at 10 fps from then on.
-  for (let step = 0; step < 12 && writing < 0; step++) {
-    const opts = panel.getByRole('button').filter({ hasNotText: /^(Next|Start again|Reset)/ })
-    await opts.first().click(); await p.waitForTimeout(500)
-    await grab()
-    await panel.getByRole('button', { name: /^Next/ }).click()
-    for (let f = 0; f < 6; f++) { await p.waitForTimeout(100); await grab(); if (writing < 0 && /Writing 10 more/.test(await status())) { writing = i - 1; break } }
-  }
-  if (writing < 0) throw new Error('The demo never started writing more questions')
-  while (i < until && i < 400) {
-    await p.waitForTimeout(100); await grab()
-    if (added < 0 && /10 new questions added/.test(await status())) { added = i - 1; until = i + 15 }
-  }
-  fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ fps: 10, frames: i, events: { writing, added } }, null, 2) + '\n')
-  await ctx.close()
+  try {
+    await p.goto(SITE + '/features', { waitUntil: 'networkidle' })
+    await p.evaluate(() => document.fonts.ready)
+    const card = p.locator('.card.qcard').first()
+    await card.scrollIntoViewIfNeeded(); await p.waitForTimeout(800)
+    const status = async () => (await card.locator('.now').allInnerTexts()).join(' ')
+    const t0 = Date.now(); const times = []
+    let i = 0, writing = -1, added = -1, until = Infinity
+    // Screenshots of the demo card as fast as they come (about 10 a second), each with its time.
+    const grab = async () => {
+      times.push(+((Date.now() - t0) / 1000).toFixed(3))
+      await card.screenshot({ path: path.join(out, `frame-${String(i).padStart(3, '0')}.jpg`), type: 'jpeg', quality: 90, animations: 'allow' }); i++
+    }
+    const watch = async ms => {
+      const end = Date.now() + ms
+      while (Date.now() < end) {
+        await grab(); const st = await status()
+        if (writing < 0 && /Writing 10 more/.test(st)) writing = i - 1
+        if (added < 0 && /10 new questions added/.test(st)) { added = i - 1; until = i + 15 }
+        if (i >= until) return
+      }
+    }
+    // Answer, then Next question, until it starts writing more; then keep filming until they're added.
+    for (let step = 0; step < 10 && writing < 0; step++) {
+      // The right answer, so the level goes up as it would for a student who knows it.
+      const right = KEY[(await card.locator('.stem .m').innerText()).trim()]
+      const opt = right ? card.locator('.opt').filter({ has: p.locator('.m', { hasText: right }) }).first() : card.locator('.opt').first()
+      if (!right) console.log('iq: no key for', await card.locator('.stem').innerText())
+      await opt.click(); await watch(700)
+      await card.getByRole('button', { name: 'Next question' }).click(); await watch(900)
+    }
+    if (writing < 0) throw new Error('The demo never started writing more questions')
+    while (i < until && i < 400) await watch(500)
+    if (added < 0) throw new Error('The demo never finished adding questions')
+    // Keep the last couple of seconds before it starts writing, and everything after.
+    const keep = Math.max(0, writing - 25)
+    const name = k => path.join(out, `frame-${String(k).padStart(3, '0')}.jpg`)
+    for (let k = 0; k < i; k++) { if (k < keep) fs.rmSync(name(k)); else if (keep) fs.renameSync(name(k), name(k - keep)) }
+    const t = times.slice(keep).map(x => +(x - times[keep]).toFixed(3))
+    fs.writeFileSync(path.join(out, 'index.json'), JSON.stringify({ fps: 10, frames: i - keep, events: { writing: writing - keep, added: added - keep }, times: t }, null, 2) + '\n')
+  } finally { await ctx.close() }
 }
 
 async function main() {

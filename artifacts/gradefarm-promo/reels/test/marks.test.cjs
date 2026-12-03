@@ -26,3 +26,11 @@ for (const [v, e] of Object.entries(EXPECT)) {
     assert.ok(inside(m.questionBox, m.viewport), 'question box')
   })
 }
+
+test('iq: the Infinite Questions demo frames run from "Writing 10 more" to "10 new questions added"', () => {
+  const ix = JSON.parse(fs.readFileSync(path.join(dir('iq'), 'index.json'), 'utf8'))
+  assert.equal(ix.fps, 10)
+  assert.ok(ix.frames >= 40, `only ${ix.frames} frames`)
+  assert.ok(ix.events.writing > 0 && ix.events.writing < ix.events.added && ix.events.added < ix.frames, JSON.stringify(ix.events))
+  for (let i = 0; i < ix.frames; i++) assert.ok(fs.existsSync(path.join(dir('iq'), `frame-${String(i).padStart(3, '0')}.jpg`)), `frame ${i}`)
+})
