@@ -18,7 +18,7 @@ import { getLevel, getLevelProgress, rankAccuracy, RANKS } from './lib/engine'
 import { Sun, Moon, Lock, Radio, Video, ClipboardList, Check, ChevronsUpDown, Ellipsis, LogOut, UserRound, IdCard, CreditCard, ChevronLeft, ChevronRight, ChevronDown, SquareCheck, MessageSquareText, NotebookPen } from 'lucide-react'
 import RankIcon from './components/RankIcon'
 import UpgradeSheet, { prefetchUpgrade } from './components/UpgradeSheet'
-import { curriculumToSubjectTile, findTileForSubjectString, formatSubjectLabel, subjectHasFeature, writingSubjectFor, subjectAccess, yearFromStage } from './lib/subjects'
+import { curriculumToSubjectTile, findTileForSubjectString, formatSubjectLabel, subjectHasFeature, writingSubjectFor, subjectAccess, keepSavedSubject, yearFromStage } from './lib/subjects'
 import { compareSubjects } from './lib/subjectFilter'
 import { signupAsParent, forgetParentSignup } from './lib/oauth'
 import { getTopicConfigForSubject } from './lib/topicConfig'
@@ -1048,6 +1048,14 @@ function AppShellScreens({
   const opened = useRef(new Set())
   opened.current.add(screen)
   const wasOpened = (s) => opened.current.has(s)
+  // Re-checked when the window changes size, so turning a tablet from portrait
+  // to landscape on Home (the phone menu) moves on to the Question Bank.
+  const [wide, setWide] = useState(() => window.innerWidth >= 860)
+  useEffect(() => {
+    const onResize = () => setWide(window.innerWidth >= 860)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   // Writing workspace — only for subjects with Writing switched on.
   const writingSubject = writingSubjectFor(subject)
@@ -1057,7 +1065,7 @@ function AppShellScreens({
   // The study plan is now "This week's plan" on the Progress overview.
   if (screen === 'study-plan') return <Navigate to="/my-progress" replace />
   // Home is the phone menu; wider screens have the sidebar instead.
-  if (screen === 'start' && window.innerWidth >= 860) return <Navigate to="/question-bank" replace />
+  if (screen === 'start' && wide) return <Navigate to="/question-bank" replace />
 
   return (
     <AppShell {...shellProps}>
@@ -1447,6 +1455,9 @@ function AppInner() {
   const [quizFormat, setQuizFormat] = useState('mixed')
   const quizQuestions = useMemo(() => filterByFormat(questions, quizFormat), [questions, quizFormat])
   const [quizFinished, setQuizFinished] = useState(false)
+  // A quiz lives only in memory: one opened after a reload (or a tab the browser
+  // discarded) has no subject, topics or questions, so /quiz sends it to Practice.
+  const [quizStarted, setQuizStarted] = useState(false)
   const [quizSessionTip, setQuizSessionTip] = useState('')
   const [quizSessionTipLoading, setQuizSessionTipLoading] = useState(false)
   const [lastSessionAt, setLastSessionAt] = useState(null)
@@ -1507,9 +1518,9 @@ function AppInner() {
         if (prof) getSubscriptions(user.id).then(subs => {
           setSubscriptions(subs)
           setSubscriptionsLoaded(true)
-          // Evict a persisted subject the user is no longer subscribed to.
+          // Evict a persisted subject the user no longer has access to (tutors and admins have every subject).
           const stored = (() => { try { return JSON.parse(localStorage.getItem('gf-subject')) } catch { return null } })()
-          if (stored && subs.length > 0 && !subs.some(s => s.subject_name === stored.name && s.stage === stored.stage)) {
+          if (!keepSavedSubject(stored, subs, !!(prof.is_admin || prof.is_tutor))) {
             localStorage.removeItem('gf-subject')
             setSelectedSubject(null)
           }
@@ -1792,6 +1803,7 @@ function AppInner() {
       setQuizQuestionLimit(0)
       setQuizFormat('mixed')
       resetQuizSession()
+      setQuizStarted(true)
       navigate('/quiz')
     },
   }
@@ -2164,6 +2176,8 @@ function AppInner() {
           ? <Navigate to="/home" replace />
           : !profile.onboarding_completed
             ? <Navigate to={onboardingDest} replace />
+          : !quizStarted || !selectedSubject
+            ? <Navigate to="/question-bank" replace />
           : subjectLocked
             ? <LockedSubjectScreen subject={selectedSubject} onChangeSubject={shellProps.onChangeSubject} theme={theme} />
           : <AppShell {...shellProps} focus>
@@ -2391,6 +2405,7 @@ function AppInner() {
             setQuizFinished(false)
             setQuizSessionTip('')
             setQuizSessionTipLoading(false)
+            setQuizStarted(true)
             navigate('/quiz')
           }} quizSubtopics={quizSubtopics} setQuizSubtopics={setQuizSubtopics} />
       } />
