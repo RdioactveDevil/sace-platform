@@ -1,0 +1,28 @@
+/* Shared look for the 1080 × 1920 reels. Safe zone for TikTok / Reels / Shorts UI:
+   keep words between y 220 and y 1520, and clear of the right-hand 150 px below y 900. */
+@font-face { font-family: 'Sifonn Pro'; src: url('../../gradefarm/public/SIFONN_PRO.otf') format('opentype'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; background: #0c1037; font-family: 'Plus Jakarta Sans', sans-serif; color: #fff; -webkit-font-smoothing: antialiased; }
+.ab { position: absolute; }
+.logo { display: inline-flex; align-items: center; justify-content: center; font-family: 'Sifonn Pro', sans-serif; letter-spacing: 3px; line-height: 1; white-space: nowrap; }
+.logo .g { color: #fff; } .logo .f { color: #f1be43; }
+.card { background: #fff; color: #0c1037; border-radius: 34px; box-shadow: 0 40px 80px -30px rgba(0,0,0,0.55); }
+.hook { left: 70px; right: 70px; top: 300px; font-size: 100px; font-weight: 800; letter-spacing: -0.045em; line-height: 1.02; }
+.hook em { font-style: normal; color: #f1be43; }
+.cap { left: 70px; right: 70px; top: 250px; font-size: 64px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.08; }
+.cap em { font-style: normal; color: #f1be43; }
+.cap small { display: block; font-size: 38px; font-weight: 600; color: #c3c8e6; letter-spacing: -0.01em; margin-top: 18px; line-height: 1.3; }
+.brand { left: 70px; top: 120px; font-size: 40px; }
+.end { left: 0; right: 0; top: 560px; text-align: center; }
+.end .logo { font-size: 120px; }
+.end h2 { font-size: 78px; font-weight: 800; letter-spacing: -0.04em; margin: 70px 80px 0; line-height: 1.05; }
+.end p { font-size: 44px; font-weight: 700; color: #c3c8e6; margin: 30px 0 0; }
+.end .btn { display: inline-block; margin-top: 60px; padding: 30px 70px; border-radius: 26px; background: #f1be43; color: #0c1037; font-size: 52px; font-weight: 800; }
+.end .tags { margin-top: 44px; font-size: 32px; font-weight: 700; color: #8e95c2; letter-spacing: 0.08em; }
+.op { display: flex; align-items: center; gap: 24px; padding: 24px 28px; border: 3px solid #e2e6f0; border-radius: 22px; font-size: 44px; font-weight: 700; }
+.op .k { width: 58px; height: 58px; border-radius: 14px; border: 3px solid #e2e6f0; display: grid; place-items: center; font-size: 28px; font-weight: 800; color: #64748b; flex-shrink: 0; }
+.op .tg { margin-left: auto; font-size: 28px; font-weight: 800; }
+.op.sel { border-color: #0c1037; box-shadow: 0 0 0 3px #0c1037; }
+.op.r { border-color: #059669; background: rgba(5,150,105,0.08); } .op.r .k, .op.r .tg { color: #047857; border-color: #059669; }
+.op.w { border-color: #dc2626; background: rgba(220,38,38,0.07); } .op.w .k, .op.w .tg { color: #b91c1c; border-color: #dc2626; }
+.op.d { color: #a0a6bd; }

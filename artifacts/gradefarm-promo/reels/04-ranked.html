@@ -1,0 +1,144 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="reel.css">
+<style>
+#xp { left: 70px; right: 70px; top: 640px; padding: 40px 44px; }
+#xp .row { display: flex; justify-content: space-between; align-items: baseline; }
+#xp .rk { font-size: 40px; font-weight: 800; }
+#xp .num { font-size: 90px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+#xp .num small { font-size: 34px; color: #64748b; font-weight: 700; letter-spacing: 0; }
+#bar { height: 30px; border-radius: 15px; background: #e8ebf4; margin: 22px 0 12px; overflow: hidden; }
+#barf { height: 100%; border-radius: 15px; background: linear-gradient(90deg, #f7dc93, #e0a91f); width: 0; }
+#xp .ends { display: flex; justify-content: space-between; font-size: 28px; color: #64748b; font-weight: 700; }
+#ans { left: 70px; right: 70px; top: 1060px; display: flex; flex-direction: column; gap: 22px; }
+.a { display: flex; align-items: center; gap: 24px; background: #fff; color: #0c1037; border-radius: 24px; padding: 24px 30px; font-size: 36px; font-weight: 700; }
+.a .ck { width: 56px; height: 56px; border-radius: 50%; background: #059669; color: #fff; display: grid; place-items: center; font-size: 34px; flex-shrink: 0; }
+.a .pts { margin-left: auto; color: #b7791f; font-weight: 800; }
+#medal { left: 0; right: 0; top: 640px; text-align: center; }
+#medal .m { width: 420px; height: 420px; border-radius: 50%; margin: 0 auto; background: conic-gradient(from 200deg, #fde68a, #b7791f, #fde68a, #b7791f, #fde68a); display: grid; place-items: center; box-shadow: 0 0 0 16px rgba(241,190,67,0.2), 0 40px 90px -30px #b7791f; }
+#medal .m div { width: 336px; height: 336px; border-radius: 50%; background: linear-gradient(160deg, #fff, #fde68a); display: grid; place-items: center; font-size: 190px; color: #b7791f; }
+#medal h3 { font-size: 96px; font-weight: 800; letter-spacing: -0.045em; margin: 60px 0 0; }
+#league { left: 70px; right: 70px; top: 600px; padding: 0; overflow: hidden; }
+#league .lh { display: flex; justify-content: space-between; align-items: baseline; padding: 30px 38px; border-bottom: 3px solid #e2e6f0; }
+#league .lh b { font-size: 44px; }
+#league .lh span { font-size: 28px; color: #64748b; font-weight: 700; }
+.lr { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; padding: 20px 38px; font-size: 38px; font-weight: 700; border-bottom: 2px solid #eef0f5; position: relative; }
+.lr .p { color: #64748b; font-weight: 800; }
+.lr .x { font-variant-numeric: tabular-nums; color: #1e2a5e; }
+.lr.me { background: #fdf0cc; }
+.cut { padding: 12px 38px; font-size: 24px; font-weight: 800; letter-spacing: 0.08em; color: #047857; background: #ecfdf5; }
+#invite { left: 70px; right: 70px; top: 560px; display: flex; gap: 40px; align-items: center; }
+#invite .ph { width: 400px; height: 711px; border-radius: 44px; border: 10px solid #fff; overflow: hidden; flex-shrink: 0; background: #0f0f12; position: relative; box-shadow: 0 40px 80px -30px rgba(0,0,0,0.7); }
+#invite .ph canvas { width: 100%; height: 100%; display: block; }
+#invite .tx { font-size: 50px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; }
+#invite .tx small { display: block; font-size: 32px; font-weight: 600; color: #c3c8e6; margin-top: 20px; letter-spacing: -0.01em; line-height: 1.35; }
+</style></head>
+<body>
+<div class="ab logo brand" id="brand"><span class="g">grade</span><span class="f">farm.</span></div>
+<div class="ab hook" id="hook"></div>
+<div class="ab cap" id="cap"></div>
+
+<div class="ab card" id="xp">
+  <div class="row"><span class="rk">Silver I</span><span class="num" id="num">3,844<small> XP</small></span></div>
+  <div id="bar"><div id="barf"></div></div>
+  <div class="ends"><span>Silver I · 2,200</span><span>Gold · 4,000</span></div>
+</div>
+<div class="ab" id="ans"></div>
+
+<div class="ab" id="medal"><div class="m"><div>★</div></div><h3>You're now Gold</h3></div>
+
+<div class="ab card" id="league">
+  <div class="lh"><b>Gold League</b><span>Ends Sunday · top 5 move up</span></div>
+  <div id="rows"></div>
+</div>
+
+<div class="ab" id="invite">
+  <div class="ph"><canvas id="story" width="400" height="711"></canvas></div>
+  <div class="tx">Post your rank.<small>Your link is on it. A mate who joins gets you <b style="color:#f1be43">both a free week.</b></small></div>
+</div>
+
+<div class="ab end" id="end">
+  <span class="logo"><span class="g">grade</span><span class="f">farm.</span></span>
+  <h2>Study like it counts. Because it does.</h2>
+  <p>Start one subject free</p>
+  <span class="btn">gradefarm.com.au</span>
+  <div class="tags">SACE · VCE · YEAR 7–12</div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+const ANSWERS = [['Equilibrium', '+36 XP', 4.1], ['Limiting reagents', '+48 XP', 4.9], ['Titrations', '+72 XP · 2× streak', 5.7]]
+const XP = [[3.9, 3844], [4.1, 3880], [4.9, 3928], [5.7, 4000]]
+$('ans').innerHTML = ANSWERS.map(a => `<div class="a"><span class="ck">✓</span>${a[0]}<span class="pts">${a[1]}</span></div>`).join('')
+const ansEls = [...document.querySelectorAll('#ans .a')]
+const ROWS = [['Ella K.', 1890], ['Noah P.', 1645], ['Zara M.', 1410], ['You', 1180], ['Liam T.', 1102], ['Ava R.', 860], ['Jack S.', 790]]
+const rowEls = ROWS.map(() => { const d = document.createElement('div'); d.className = 'lr'; $('rows').appendChild(d); return d })
+const cut = document.createElement('div'); cut.className = 'cut'; cut.textContent = 'MOVE UP ↑'
+
+// The Story image the app makes (lib/shareCard.js), drawn small for the phone mock-up.
+let storyDrawn = false
+function story() {
+  storyDrawn = true
+  const x = $('story').getContext('2d')
+  x.fillStyle = '#0f0f12'; x.fillRect(0, 0, 400, 711)
+  const g = x.createRadialGradient(200, 265, 10, 200, 265, 280); g.addColorStop(0, 'rgba(226,181,76,0.35)'); g.addColorStop(1, 'rgba(226,181,76,0)'); x.fillStyle = g; x.fillRect(0, 0, 400, 711)
+  x.textAlign = 'center'; x.fillStyle = '#ececef'; x.font = "800 24px 'Plus Jakarta Sans'"; x.fillText('gradefarm.', 200, 74)
+  x.fillStyle = '#e2b54c'; x.font = "800 14px 'Plus Jakarta Sans'"; x.fillText('R A N K   U P', 200, 122)
+  const rg = x.createLinearGradient(115, 180, 285, 350); rg.addColorStop(0, '#fde68a'); rg.addColorStop(0.5, '#b7791f'); rg.addColorStop(1, '#fde68a')
+  x.fillStyle = rg; x.beginPath(); x.arc(200, 252, 85, 0, 7); x.fill()
+  x.fillStyle = '#fef3c7'; x.beginPath(); x.arc(200, 252, 68, 0, 7); x.fill()
+  x.fillStyle = '#b7791f'; x.font = "800 80px 'Plus Jakarta Sans'"; x.textBaseline = 'middle'; x.fillText('★', 200, 255); x.textBaseline = 'alphabetic'
+  x.fillStyle = '#fff'; x.font = "800 36px 'Plus Jakarta Sans'"; x.fillText('Mia just hit Gold', 200, 400)
+  x.fillStyle = '#a1a1aa'; x.font = "600 17px 'Plus Jakarta Sans'"; x.fillText('The study app that keeps asking', 200, 450); x.fillText("what you got wrong until you don't.", 200, 474)
+  x.strokeStyle = '#e2b54c'; x.lineWidth = 2; x.beginPath(); x.roundRect(40, 515, 320, 40, 20); x.stroke()
+  x.fillStyle = '#e2b54c'; x.font = "700 15px 'Plus Jakarta Sans'"; x.fillText('Use my link and we both get a free week', 200, 540)
+  x.fillStyle = '#fff'; x.font = "800 21px 'Plus Jakarta Sans'"; x.fillText('gradefarm.com.au/r/GF7K3QXA', 200, 595)
+}
+
+function fmt(n) { return n.toLocaleString('en-AU') }
+function render(t) {
+  if (!storyDrawn && document.fonts.status === 'loaded') story()
+  show($('brand'), vis(t, 0, 0.01, 17.0, 17.4))
+  show($('hook'), vis(t, 0, 0.01, 2.9, 3.3), 20)
+  words($('hook'), 'Studying, but make it <em>ranked.</em>', t, 0.05, 0.12)
+
+  // 0.4–7.2: XP climbs to Gold
+  show($('xp'), vis(t, 0.4, 1.0, 6.9, 7.3), 60)
+  let xp = XP[0][1]
+  for (let i = 1; i < XP.length; i++) xp = Math.round(lerp(xp, XP[i][1], ease(seg(t, XP[i][0], XP[i][0] + 0.45))))
+  $('num').firstChild.textContent = fmt(xp)
+  $('barf').style.width = ((xp - 2200) / (4000 - 2200) * 100) + '%'
+  ansEls.forEach((el, i) => show(el, vis(t, ANSWERS[i][2], ANSWERS[i][2] + 0.3, 6.9, 7.3), 30))
+  const c0 = vis(t, 3.4, 3.7, 6.9, 7.3)
+  // 7.3–9.6: rank up
+  const mv = vis(t, 7.3, 7.8, 9.4, 9.8)
+  const pop = t > 7.3 && t < 8.1 ? 0.7 + 0.3 * out(seg(t, 7.3, 7.9)) + 0.06 * Math.sin(seg(t, 7.3, 8.1) * Math.PI) : 1
+  show($('medal'), mv, 0, pop)
+  // 9.8–13.4: the league
+  show($('league'), vis(t, 9.8, 10.3, 13.1, 13.5), 60)
+  const climbed = t > 11.6
+  const order = climbed ? [0, 1, 3, 2, 4, 5, 6] : [0, 1, 2, 3, 4, 5, 6]
+  const youXP = Math.round(lerp(1180, 1462, ease(seg(t, 11.0, 11.6))))
+  order.forEach((ri, pos) => {
+    const [n, x0] = ROWS[ri]; const el = rowEls[pos]
+    el.className = 'lr' + (n === 'You' ? ' me' : '')
+    el.innerHTML = `<span class="p">${pos + 1}</span><span>${n === 'You' ? '<b>You</b>' : n}</span><span class="x">${fmt(n === 'You' ? youXP : x0)} XP</span>`
+  })
+  if (cut.parentNode !== $('rows') || $('rows').children[5] !== cut) $('rows').insertBefore(cut, rowEls[5])
+  // 13.5–16.9: share to Story
+  show($('invite'), vis(t, 13.6, 14.1, 16.6, 17.0), 60)
+
+  const c1 = vis(t, 9.9, 10.2, 13.1, 13.5), c2 = vis(t, 13.6, 13.9, 16.6, 17.0)
+  if (c0) { show($('cap'), c0, 20); words($('cap'), 'Right answers earn <em>XP.</em> <small>Wrong ones cost it. No farming easy points.</small>', t, 3.4, 0.08) }
+  else if (c1) { show($('cap'), c1, 20); words($('cap'), 'Weekly leagues. <em>Top 5</em> move up.', t, 9.9, 0.08) }
+  else if (c2) { show($('cap'), c2, 20); words($('cap'), 'Then make your mates <em>jealous.</em>', t, 13.6, 0.08) }
+  else show($('cap'), 0)
+
+  endCard(t, 17.2)
+}
+window.render = render
+window.DURATION = 20.5
+render(0)
+</script>
+</body></html>

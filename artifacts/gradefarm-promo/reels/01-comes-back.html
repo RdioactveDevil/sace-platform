@@ -1,0 +1,132 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="reel.css">
+<style>
+#q { left: 70px; right: 70px; top: 640px; padding: 46px; display: flex; flex-direction: column; gap: 20px; }
+#q .qt { display: flex; justify-content: space-between; font-size: 30px; color: #64748b; }
+#q .qt b { color: #0c1037; }
+#q .stem { font-size: 52px; font-weight: 800; letter-spacing: -0.02em; margin: 8px 0 10px; line-height: 1.15; }
+#q sub { font-size: 0.65em; }
+#sol { border-top: 3px solid #e2e6f0; padding-top: 22px; font-size: 36px; color: #1e2a5e; line-height: 1.4; overflow: hidden; }
+#sol b { display: block; font-size: 30px; color: #0c1037; margin-bottom: 4px; }
+#tl { left: 70px; right: 70px; top: 720px; height: 720px; }
+.stop { position: absolute; left: 0; right: 0; height: 150px; display: flex; align-items: center; gap: 34px; }
+.stop .dot { width: 64px; height: 64px; border-radius: 50%; border: 8px solid #3a4073; background: #0c1037; flex-shrink: 0; }
+.stop .lab { font-size: 54px; font-weight: 800; letter-spacing: -0.03em; }
+.stop .sub { font-size: 32px; color: #a7aed6; margin-top: 4px; font-weight: 600; }
+.stop .ok { margin-left: auto; font-size: 44px; font-weight: 800; color: #34d399; }
+#rail { left: 28px; width: 8px; top: 75px; height: 600px; background: #3a4073; border-radius: 4px; }
+#railf { width: 100%; background: #f1be43; border-radius: 4px; height: 0; }
+#notif { left: 70px; right: 70px; top: 470px; background: #fff; color: #0c1037; border-radius: 30px; padding: 28px 32px; display: grid; grid-template-columns: 80px 1fr; gap: 24px; align-items: center; font-size: 34px; box-shadow: 0 30px 60px -20px rgba(0,0,0,0.6); }
+#notif .ic { width: 80px; height: 80px; border-radius: 20px; background: #f1be43; display: grid; place-items: center; font-family: 'Sifonn Pro'; font-size: 22px; color: #0c1037; }
+#notif b { display: block; font-size: 28px; color: #64748b; }
+#field { left: 70px; top: 700px; }
+</style></head>
+<body>
+<div class="ab logo brand" id="brand"><span class="g">grade</span><span class="f">farm.</span></div>
+<div class="ab hook" id="hook"></div>
+<div class="ab cap" id="cap"></div>
+
+<div class="ab card" id="q">
+  <div class="qt"><span><b>Redox</b> · SACE Chemistry</span><span>Question 7</span></div>
+  <div class="stem">What is the oxidation state of Mn in KMnO<sub>4</sub>?</div>
+  <div class="op"><span class="k">A</span>+2<span class="tg"></span></div>
+  <div class="op"><span class="k">B</span>+4<span class="tg"></span></div>
+  <div class="op"><span class="k">C</span>+7<span class="tg"></span></div>
+  <div class="op"><span class="k">D</span>−1<span class="tg"></span></div>
+  <div id="sol"><b>Worked solution</b>K is +1 and each O is −2, so +1 + x + 4(−2) = 0, which gives x = +7.</div>
+</div>
+
+<div class="ab" id="tl">
+  <div class="ab" id="rail"><div id="railf"></div></div>
+</div>
+<div class="ab" id="notif"><span class="ic">gf.</span><div><b>Your next session</b>The KMnO₄ question is back.</div></div>
+
+<canvas class="ab" id="field" width="940" height="760"></canvas>
+
+<div class="ab end" id="end">
+  <span class="logo"><span class="g">grade</span><span class="f">farm.</span></span>
+  <h2>Stop re-learning the same stuff.</h2>
+  <p>Start one subject free</p>
+  <span class="btn">gradefarm.com.au</span>
+  <div class="tags">SACE · VCE · YEAR 7–12</div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+const STOPS = [['Got it wrong', 'Tue, 4:12 pm', ''], ['1 hour later', 'Tue, 5:12 pm', '✓'], ['4 days later', 'Saturday', '✓'], ['3 weeks later', 'Before your SAT', '✓']]
+const stopEls = STOPS.map((s, i) => {
+  const d = document.createElement('div'); d.className = 'stop'; d.style.top = (i * 190) + 'px'
+  d.innerHTML = `<div class="dot"></div><div><div class="lab">${s[0]}</div><div class="sub">${s[1]}</div></div><div class="ok">${s[2]}</div>`
+  $('tl').appendChild(d); return d
+})
+const ops = [...document.querySelectorAll('#q .op')]
+
+// The field: every question in the course is a square; gold = can do it every time.
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const COLS = 14, ROWS = 11, CELL = 56, GAP = 11
+const cells = []
+for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) cells.push({ at: rnd() * 0.9 + (r / ROWS) * 0.15, half: rnd() })
+const fx = $('field').getContext('2d')
+function rr(x, y, w, h, r) { fx.beginPath(); fx.moveTo(x + r, y); fx.arcTo(x + w, y, x + w, y + h, r); fx.arcTo(x + w, y + h, x, y + h, r); fx.arcTo(x, y + h, x, y, r); fx.arcTo(x, y, x + w, y, r); fx.closePath() }
+function drawField(p) {
+  fx.clearRect(0, 0, 940, 760)
+  cells.forEach((cell, i) => {
+    const x = (i % COLS) * (CELL + GAP), y = Math.floor(i / COLS) * (CELL + GAP)
+    const s = p > cell.at ? 3 : p > cell.at - 0.25 * cell.half ? 2 : 1
+    rr(x, y, CELL, CELL, 12)
+    fx.fillStyle = ['#1c2253', '#2a3170', '#f7dc93', '#e0a91f'][s]; fx.fill()
+  })
+}
+
+function render(t) {
+  show($('brand'), vis(t, 0, 0.01, 16.4, 16.8))
+
+  // 0–2.6 hook, over the question
+  show($('hook'), vis(t, 0, 0.01, 2.4, 2.8), 20)
+  words($('hook'), 'POV: you got this <em>wrong</em> in Week 2', t, 0.05, 0.11)
+
+  // 0.3–6.3 the question
+  show($('q'), vis(t, 0.3, 0.9, 5.9, 6.4), 60)
+  const sel = t >= 2.6, checked = t >= 3.3
+  ops.forEach((o, i) => {
+    o.className = 'op' + (checked ? (i === 2 ? ' r' : i === 1 ? ' w' : ' d') : (sel && i === 1 ? ' sel' : ''))
+    o.querySelector('.tg').textContent = checked ? (i === 2 ? 'Answer' : i === 1 ? 'You' : '') : ''
+  })
+  const sv = ease(seg(t, 3.5, 4.1))
+  $('sol').style.opacity = sv; $('sol').style.maxHeight = (checked ? 220 * sv : 0) + 'px'; $('sol').style.paddingTop = (checked ? 22 * sv : 0) + 'px'; $('sol').style.borderTopWidth = checked ? '3px' : '0'
+  const c1 = vis(t, 2.8, 3.1, 5.9, 6.3)
+  if (c1) { show($('cap'), c1, 20); words($('cap'), 'You see the working <em>straight</em> away.', t, 2.8, 0.07) }
+
+  // 6.3–11.6 it comes back
+  const c2 = vis(t, 6.3, 6.6, 11.3, 11.7)
+  const c3 = vis(t, 11.7, 12.0, 15.2, 15.6)
+  if (c2) { show($('cap'), c2, 20); words($('cap'), 'Most apps move on. <em>This</em> one brings it back.', t, 6.3, 0.07) }
+  else if (c3) { show($('cap'), c3, 20); words($('cap'), 'Every question in your course is a square. <small>Make the whole field gold.</small>', t, 11.7, 0.07) }
+  else if (!c1) show($('cap'), 0)
+  show($('tl'), vis(t, 6.5, 7.0, 11.2, 11.6), 40)
+  const stopT = [7.0, 8.2, 9.3, 10.4]
+  $('railf').style.height = (ease(seg(t, 7.2, 10.4)) * 100) + '%'
+  stopEls.forEach((s, i) => {
+    const on = t >= stopT[i]
+    s.style.opacity = on ? 1 : 0.35
+    s.querySelector('.dot').style.borderColor = on ? (i === 0 ? '#f87171' : '#f1be43') : '#3a4073'
+    s.querySelector('.dot').style.background = on && i === 3 ? '#f1be43' : '#0c1037'
+    s.querySelector('.ok').style.opacity = on ? 1 : 0
+  })
+  show($('notif'), vis(t, 8.0, 8.4, 9.4, 9.8), 40)
+
+  // 11.7–15.6 the field turns gold
+  const fv = vis(t, 11.9, 12.3, 15.2, 15.6)
+  $('field').style.opacity = fv
+  if (fv > 0) drawField(lerp(0.05, 1.08, ease(seg(t, 12.3, 15.0))))
+
+  // 15.6–19 end card
+  endCard(t, 15.6)
+}
+window.render = render
+window.DURATION = 19
+render(0)
+</script>
+</body></html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+<link rel="stylesheet" href="reel.css">
+<style>
+#chat { left: 70px; right: 70px; top: 660px; padding: 0; overflow: hidden; }
+#chat .hd { display: flex; align-items: center; gap: 18px; padding: 30px 38px; border-bottom: 3px solid #e2e6f0; }
+#chat .hd b { font-size: 40px; }
+#chat .hd span { font-size: 30px; color: #64748b; }
+#chat .ex { padding: 26px 38px 8px; font-size: 28px; color: #64748b; font-weight: 700; }
+#chips { display: flex; flex-wrap: wrap; gap: 14px; padding: 0 38px 28px; border-bottom: 3px solid #e2e6f0; }
+#chips span { padding: 14px 26px; border-radius: 999px; border: 3px solid #e2e6f0; font-size: 32px; font-weight: 800; color: #64748b; }
+#chips span.on { background: #0c1037; border-color: #0c1037; color: #fff; }
+#chips #custom { border-style: dashed; min-width: 150px; }
+#chips #custom.on { border-style: solid; }
+#chat .ms { padding: 38px; display: flex; flex-direction: column; gap: 28px; }
+#chat .me { align-self: flex-end; background: #f0f2ff; border: 3px solid #e2e6f0; border-radius: 30px 30px 10px 30px; padding: 22px 30px; font-size: 40px; font-weight: 600; }
+#chat .re b { display: block; font-size: 32px; margin-bottom: 10px; }
+#chat .re p { font-size: 44px; line-height: 1.38; color: #1e2a5e; margin: 0; min-height: 300px; }
+sup { font-size: 0.6em; }
+#hook { font-size: 84px; }
+</style></head>
+<body>
+<div class="ab logo brand" id="brand"><span class="g">grade</span><span class="f">farm.</span></div>
+<div class="ab hook" id="hook"></div>
+<div class="ab cap" id="cap"></div>
+
+<div class="ab card" id="chat">
+  <div class="hd"><b>Titan</b><span>· Moles · SACE Chemistry</span></div>
+  <div class="ex">Explain with</div>
+  <div id="chips"><span>Plain</span><span>Sport</span><span>Gaming</span><span>Music</span><span id="custom">+ your own</span></div>
+  <div class="ms">
+    <div class="me">How many moles in 36.0 g of water?</div>
+    <div class="re"><b>Titan</b><p id="ans"></p></div>
+  </div>
+</div>
+
+<div class="ab end" id="end">
+  <span class="logo"><span class="g">grade</span><span class="f">farm.</span></span>
+  <h2>Titan explains it your way.</h2>
+  <p>The AI tutor inside gradefarm.</p>
+  <span class="btn">gradefarm.com.au</span>
+  <div class="tags">SACE · VCE · YEAR 7–12</div>
+</div>
+
+<script src="engine.js"></script>
+<script>
+const ANS = [
+  [0, 'Use n = m ÷ M. Water\'s molar mass is 18.02 g mol⁻¹, so n = 36.0 ÷ 18.02 = 2.00 mol.'],
+  [1, 'A mole is a headcount, like "one team". A full team of water molecules weighs 18.02 g. You\'ve got 36.0 g, so that\'s two teams: 2.00 mol.'],
+  [2, 'A mole is one full stack in your inventory. One stack of water weighs 18.02 g. 36.0 g fills two stacks: 2.00 mol.'],
+  [4, 'A mole is like "a dozen" in a recipe, just a much bigger number. One mole of water weighs 18.02 g, so 36.0 g is two batches: 2.00 mol.'],
+]
+// [start of each style, caption]
+const STEPS = [[2.8, 'Plain. <small>Straight to the formula.</small>'], [6.4, 'Or with <em>footy</em>.'], [9.9, 'Or with <em>gaming</em>.'], [13.2, 'Or type <em>anything</em>. <small>Baking, netball, Minecraft…</small>']]
+const chips = [...document.querySelectorAll('#chips span')]
+
+function render(t) {
+  show($('brand'), vis(t, 0, 0.01, 16.8, 17.2))
+  show($('hook'), vis(t, 0, 0.01, 2.5, 2.9), 20)
+  words($('hook'), 'Chem makes <em>zero</em> sense? Make AI explain it with <em>footy.</em>', t, 0.05, 0.1)
+  show($('chat'), vis(t, 0.2, 0.8, 16.6, 17.1), 60)
+
+  const i = t < STEPS[1][0] ? 0 : t < STEPS[2][0] ? 1 : t < STEPS[3][0] ? 2 : 3
+  const [chip, text] = ANS[i]
+  const custom = $('custom')
+  const typedAt = STEPS[3][0] + 0.4
+  custom.textContent = i === 3 ? ('baking'.slice(0, Math.max(0, Math.floor((t - typedAt) * 14))) || '+ your own') : '+ your own'
+  chips.forEach((c, k) => c.className = k === chip && (k !== 4 || t > typedAt + 0.5) ? 'on' : '')
+  const ansStart = i === 3 ? typedAt + 0.6 : Math.max(STEPS[i][0], 2.8) + 0.2
+  typeText($('ans'), t >= 2.8 ? text : '', t, ansStart, 60)
+
+  const capOn = t >= 2.8 && t < 16.6
+  if (capOn) {
+    const a = STEPS[i][0]
+    const next = STEPS[i + 1] ? STEPS[i + 1][0] : 16.6
+    show($('cap'), vis(t, a, a + 0.3, next - 0.3, next), 20)
+    words($('cap'), STEPS[i][1], t, a, 0.08)
+  } else show($('cap'), 0)
+
+  endCard(t, 16.9)
+}
+window.render = render
+window.DURATION = 20
+render(0)
+</script>
+</body></html>
