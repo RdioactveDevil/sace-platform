@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { getLevelProgress, nextRankHint, rankAccuracy, RANKS, RANK_TIERS } from '../lib/engine'
 import RankIcon from './RankIcon'
 import ProgressLeagueBests from './ProgressLeagueBests'
+import InviteMatesCard from './InviteMatesCard'
 import YearPlanCard from './YearPlanCard'
 import { useNavigate } from 'react-router-dom'
 import { daysUntil, predictGrade } from '../lib/engagement'
@@ -450,6 +451,9 @@ export default function ProfileScreen({ profile, questions, struggleMap, theme, 
 
         {/* This week's league and personal bests */}
         <ProgressLeagueBests theme={theme} profile={profile} />
+
+        {/* Referral link: a mate who joins gets them both a free week */}
+        <InviteMatesCard theme={theme} profile={profile} />
 
         </>}
       </div>

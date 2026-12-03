@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { minutesUntilReset, formatWait } from './freeLimit.js'
+import { minutesUntilReset, formatWait, freeWeekActive } from './freeLimit.js'
 
 test('the allowance resets at midnight in Adelaide', () => {
   // 18 Nov 2026, 17:20 in Adelaide (UTC+10:30) is 06:50 UTC: 6 h 40 min to go.
@@ -80,4 +80,13 @@ test("where a Titan chat paused: its last question", () => {
   assert.equal(lastTitanQuestion([{ role: 'assistant', content: 'Good work.' }]), '')
   assert.equal(lastTitanQuestion([]), '')
   assert.equal(lastTitanQuestion([{ role: 'assistant', content: 'Yes, 4800. Next time: how long until there are 10 000? See you then.' }]), 'How long until there are 10 000?')
+})
+
+test('freeWeekActive: only while boost_until is in the future', () => {
+  const now = Date.parse('2026-12-03T00:00:00Z')
+  assert.equal(freeWeekActive({ used: 3, limit: 20, boost_until: '2026-12-10T00:00:00Z' }, now), true)
+  assert.equal(freeWeekActive({ used: 3, limit: 20, boost_until: '2026-12-02T00:00:00Z' }, now), false)
+  assert.equal(freeWeekActive({ used: 3, limit: 20, boost_until: null }, now), false)
+  assert.equal(freeWeekActive({ used: 3, limit: 20 }, now), false)
+  assert.equal(freeWeekActive(null, now), false)
 })

@@ -153,3 +153,27 @@ is capped at 150. Leagues need no cron: a student's first answer of the week
 places them in a group, and the top 5 of last week's group move up a tier.
 Students under 15, students hidden from leaderboards, tutors and admins aren't
 placed in leagues.
+
+## Referrals and ad attribution (20261203000000)
+
+`20261203000000_referrals` adds share codes (`referral_codes`, made by
+`my_referral()`), where each new account came from (`account_acquisition`,
+written once by `record_acquisition()`: referrer, UTMs, ad click ids, landing
+page) and the free week (`free_boosts`). A referral pays out from a trigger on
+`answer_log` once the friend has confirmed their email and answered 20
+questions: 7 days each, stacking, capped at 8 weeks ahead and at 20 rewarded
+friends per referrer. During a free week `use_free_question()` doesn't count
+or limit, `free_questions_today()` returns `boost_until`, and `ai_limits()`
+gives paid-plan Titan limits. Apply it **before or with** the app deploy;
+until it's applied the app hides the invite card and retries attribution on a
+later visit. Test: `psql -v ON_ERROR_STOP=1 -f supabase/tests/referrals.sql
+-v migration=supabase/migrations/20261203000000_referrals.sql` on a scratch
+database.
+
+Which ads bring sign-ups:
+
+```sql
+select utm ->> 'utm_source' as source, utm ->> 'utm_campaign' as campaign,
+       count(*) as signups, count(referrer_id) as referred
+from account_acquisition group by 1, 2 order by 3 desc;
+```

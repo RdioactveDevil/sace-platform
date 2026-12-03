@@ -5,36 +5,11 @@ import { RANKS, rankAccuracy, nextRankChecklist } from '../lib/engine'
 import { needsParentConsent } from '../lib/parentConsent'
 import RankIcon from './RankIcon'
 import Celebration from './Celebration'
+import { storyCardImage, shareOrSave } from '../lib/shareCard'
+import { getMyReferral } from '../lib/db'
+import { referralLink } from '../lib/attribution'
 
 const FONT_B = "'Plus Jakarta Sans', sans-serif"
-
-/** A PNG of the badge: first name only, for sharing. */
-async function badgeImage(rankName, firstName) {
-  const W = 1080
-  const canvas = document.createElement('canvas')
-  canvas.width = W
-  canvas.height = W
-  const c = canvas.getContext('2d')
-  c.fillStyle = '#18181b'
-  c.fillRect(0, 0, W, W)
-  c.strokeStyle = '#e2b54c'
-  c.lineWidth = 16
-  c.beginPath()
-  c.moveTo(540, 160); c.lineTo(760, 240); c.lineTo(760, 420)
-  c.quadraticCurveTo(760, 600, 540, 700); c.quadraticCurveTo(320, 600, 320, 420)
-  c.lineTo(320, 240); c.closePath(); c.stroke()
-  c.fillStyle = '#e2b54c'
-  c.textAlign = 'center'
-  c.font = "800 120px 'Plus Jakarta Sans', sans-serif"
-  c.fillText('★', 540, 480)
-  c.fillStyle = '#ececef'
-  c.font = "800 84px 'Plus Jakarta Sans', sans-serif"
-  c.fillText(rankName, 540, 830)
-  c.fillStyle = '#a1a1aa'
-  c.font = "600 44px 'Plus Jakarta Sans', sans-serif"
-  c.fillText(`${firstName ? `${firstName} reached` : 'Reached'} ${rankName} on gradefarm.`, 540, 920)
-  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-}
 
 // Each rank's metal: [light, dark]. Bronze I–II, Silver I–II share theirs.
 const METALS = [
@@ -94,20 +69,16 @@ export default function RankUpModal({ theme = 'dark', level, profile, onClose })
   const share = async () => {
     try {
       const firstName = String(profile?.display_name || '').trim().split(/\s+/)[0] || ''
-      const blob = await badgeImage(rankName, firstName)
+      // Their invite link goes on the card, so a mate who signs up through it gets them both a free week.
+      const code = await getMyReferral().then(r => r?.code || '', () => '')
+      const blob = await storyCardImage({ rankName, firstName, code, metal: metal(level) })
       if (!blob) throw new Error('no image')
-      const file = new File([blob], `gradefarm-${rankName.toLowerCase().replace(/\s+/g, '-')}.png`, { type: 'image/png' })
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `${rankName} on gradefarm` })
-        return
-      }
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = file.name
-      a.click()
-      URL.revokeObjectURL(url)
-      setShareNote('Badge saved as an image.')
+      const how = await shareOrSave(blob, `gradefarm-${rankName.toLowerCase().replace(/\s+/g, '-')}.png`, {
+        title: `${rankName} on gradefarm`,
+        text: code ? `Just hit ${rankName} on gradefarm. Use my link and we both get a free week:` : `Just hit ${rankName} on gradefarm.`,
+        url: code ? referralLink(code) : '',
+      })
+      if (how === 'saved') setShareNote('Saved as a Story-sized image. Post it to your Story.')
     } catch (e) {
       if (e?.name !== 'AbortError') setShareNote("Couldn't make the image just now.")
     }
@@ -182,7 +153,7 @@ export default function RankUpModal({ theme = 'dark', level, profile, onClose })
           {canShare && (
             <button type="button" onClick={share}
               style={{ flex: '1 1 0', minWidth: 0, justifyContent: 'center', whiteSpace: 'nowrap', minHeight: 46, padding: '0 10px', borderRadius: 12, border: `1px solid ${t.borderMid}`, background: 'transparent', color: t.textSub, fontFamily: FONT_B, fontSize: 15, fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <Share2 size={17} aria-hidden="true" /> Share badge
+              <Share2 size={17} aria-hidden="true" /> Share to Story
             </button>
           )}
           <button ref={closeRef} type="button" onClick={onClose}
@@ -191,7 +162,7 @@ export default function RankUpModal({ theme = 'dark', level, profile, onClose })
           </button>
         </div>
         {shareNote && <div role="status" style={{ fontSize: 13, color: t.textMuted }}>{shareNote}</div>}
-        {canShare && <p style={{ margin: 0, fontSize: 12, color: t.textMuted }}>The image shows your first name and rank, nothing else.</p>}
+        {canShare && <p style={{ margin: 0, fontSize: 12, color: t.textMuted }}>The image shows your first name, rank and invite link, nothing else.</p>}
       </section>
     </div>
   )

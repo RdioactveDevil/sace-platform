@@ -81,3 +81,12 @@ export function lastTitanQuestion(messages) {
   q = q.charAt(0).toUpperCase() + q.slice(1)
   return q.length > 160 ? `${q.slice(0, 157).trimEnd()}…` : q
 }
+
+/**
+ * A free week (a referral reward, migration 20261203000000_referrals.sql) lifts
+ * the free subject's daily limit until `boost_until`.
+ */
+export function freeWeekActive(quota, now = Date.now()) {
+  const until = quota?.boost_until ? Date.parse(quota.boost_until) : NaN
+  return Number.isFinite(until) && until > now
+}

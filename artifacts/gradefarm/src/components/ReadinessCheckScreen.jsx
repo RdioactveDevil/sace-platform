@@ -6,6 +6,7 @@ import TableView from './TableView'
 import DiagramView from './DiagramView'
 import PassageView from './PassageView'
 import { track } from '../lib/analytics'
+import { pixelConversion } from '../lib/adPixels'
 
 // The free readiness check for parents (/readiness-check), linked from the
 // Year 6 page. A parent sets it up without an account, their child answers 20
@@ -434,6 +435,7 @@ export default function ReadinessCheckScreen({ signedIn = false }) {
     try {
       const data = await api(`/${encodeURIComponent(check.token)}/submit`, { method: 'POST', body: JSON.stringify({ answers }) })
       track('readiness_check_completed', { subject: check.subject, score: data.report?.score })
+      pixelConversion('lead', { contentName: 'readiness_check' })
       writeSaved({ token: check.token, childName: data.childName, subject: data.subject, done: true })
       setReport(data)
       setPhase('report')

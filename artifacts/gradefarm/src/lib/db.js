@@ -985,6 +985,31 @@ export async function getFreeQuestionUsage() {
   return data
 }
 
+/**
+ * The caller's referral code and how it's going (migration 20261203000000_referrals.sql):
+ * { code, joined, rewarded, boost_until } or { code: null, reason: 'under_15' }.
+ */
+export async function getMyReferral() {
+  const { data, error } = await supabase.rpc('my_referral')
+  if (error) throw error
+  return data
+}
+
+/**
+ * Save where this account came from, once (src/lib/attribution.js).
+ * → { recorded, new_account, referred }
+ */
+export async function recordAcquisition(saved) {
+  const { data, error } = await supabase.rpc('record_acquisition', {
+    p_ref: saved?.ref || null,
+    p_utm: saved?.utm || {},
+    p_landing: saved?.landing || null,
+    p_first_seen: saved?.firstSeen ? new Date(saved.firstSeen).toISOString() : null,
+  })
+  if (error) throw error
+  return data
+}
+
 /** Count one free-subject question: { used, limit, allowed }. */
 export async function countFreeQuestion() {
   const { data, error } = await supabase.rpc('use_free_question')

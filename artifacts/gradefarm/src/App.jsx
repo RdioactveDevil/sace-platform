@@ -36,6 +36,11 @@ import AdminRoute        from './components/AdminRoute'
 import TutorRoute        from './components/TutorRoute'
 import { applySoundsSetting } from './lib/sounds'
 import InfinityLoader from './components/InfinityLoader'
+import { recordAcquisition } from './lib/db'
+import { pendingAttribution, clearAttribution, acquisitionDone, markAcquisitionDone } from './lib/attribution'
+import { pixelPageView, pixelConversion } from './lib/adPixels'
+import { freeWeekActive } from './lib/freeLimit'
+import { needsParentConsent } from './lib/parentConsent'
 
 // Vite fires this when a chunk's preloaded dependencies are gone after a
 // deploy; reload to pick up the new build instead of erroring.
@@ -1168,7 +1173,7 @@ function AppInner() {
 
   const onFreeQuestionAnswered = useCallback(() => {
     setFreeQuota(q => (q ? { ...q, used: q.used + 1 } : q))
-    countFreeQuestion().then(r => setFreeQuota({ used: r.used, limit: r.limit })).catch(() => {})
+    countFreeQuestion().then(r => setFreeQuota({ used: r.used, limit: r.limit, boost_until: r.boost_until || null })).catch(() => {})
   }, [])
 
   // Diagnostics on tutor-included subjects. One that isn't done (or waived)
@@ -1264,6 +1269,7 @@ function AppInner() {
       return
     }
     if (checkout === 'success' && sessionId) {
+      if (!needsParentConsent(profile?.dob, profile?.year_level)) pixelConversion('subscribe', { contentName: 'student_plan' })
       syncCheckout(sessionId)
         .catch(() => {}) // the Stripe webhook records it too
         .finally(async () => {
@@ -1395,6 +1401,37 @@ function AppInner() {
     })
     return () => subscription.unsubscribe()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Where this account came from (an ad's UTMs, a mate's referral code): saved
+  // once per account on the first sign-in this browser sees. A brand-new
+  // account also counts as a sign-up conversion for the ad pixels.
+  useEffect(() => {
+    if (!user?.id || !profile || acquisitionDone(user.id)) return
+    const saved = pendingAttribution()
+    recordAcquisition(saved)
+      .then(r => {
+        markAcquisitionDone(user.id)
+        if (r?.recorded) clearAttribution()
+        if (r?.new_account) { try { localStorage.setItem(`gf-signup-conv-${user.id}`, '1') } catch {} }
+      })
+      .catch(() => {}) // migration not applied yet: try again next visit
+  }, [user?.id, !!profile]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The sign-up conversion waits for onboarding, when we know their age:
+  // nothing is sent for a student under 15.
+  useEffect(() => {
+    if (!user?.id || !profile?.onboarding_completed) return
+    const key = `gf-signup-conv-${user.id}`
+    let pending = false
+    try { pending = localStorage.getItem(key) === '1'; localStorage.removeItem(key) } catch {}
+    if (!pending || needsParentConsent(profile.dob, profile.year_level)) return
+    pixelConversion('signup', { contentName: profile.is_tutor ? 'tutor' : profile.account_holder === 'parent' ? 'parent' : 'student' })
+  }, [user?.id, profile?.onboarding_completed]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ad pixels: page views from the public pages, for signed-out visitors only.
+  useEffect(() => {
+    if (!bootstrapped) return
+    pixelPageView(location.pathname, !!user)
+  }, [location.pathname, bootstrapped, !!user]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Once someone is signed in, fetch the study screens' code in idle time so
   // the first tab switch doesn't wait on the network.
@@ -1856,6 +1893,8 @@ function AppInner() {
       {/* Parents of advanced Year 6 students (selective-entry prep) — public */}
       <Route path="/year-6" element={<Year6Page signedIn={!!(user && profile)} />} />
       <Route path="/selective" element={<Navigate to="/year-6" replace />} />
+      {/* A mate's referral link: main.tsx has already saved the code */}
+      <Route path="/r/:code" element={<Navigate to="/home" replace />} />
       {/* Free readiness check for parents, no account needed — public */}
       <Route path="/readiness-check" element={<ReadinessCheckScreen signedIn={!!(user && profile)} />} />
       <Route path="/readiness-check/report/:token" element={<ReadinessCheckScreen signedIn={!!(user && profile)} />} />
@@ -2062,7 +2101,7 @@ function AppInner() {
             <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
               <QuizScreen {...commonProps} {...quizState}
               onAskTitan={(topic, ctx) => { setTitanRequest({ topic, ctx, at: Date.now() }); setTitanOpen(true) }}
-              freeQuota={selectedAccess === 'free' && freeQuota ? { ...freeQuota, onAnswered: onFreeQuestionAnswered, onUpgrade: (ctx) => openUpgrade(ctx) } : null}
+              freeQuota={selectedAccess === 'free' && freeQuota && !freeWeekActive(freeQuota) ? { ...freeQuota, onAnswered: onFreeQuestionAnswered, onUpgrade: (ctx) => openUpgrade(ctx) } : null}
               profile={profile} setProfile={setProfile} subjectTile={selectedSubject}
               questions={quizQuestions} struggleMap={struggleMap} setStruggleMap={setStruggleMap}
               onHome={() => navigate('/question-bank')}

@@ -12,6 +12,7 @@ import TryItBox from './site/TryItBox'
 import { HOME_CSS } from './site/homeCss'
 import { FEATURE_SLUGS } from './site/features'
 import { SpotStudy, SpotChem, ResultsFigure, SPOT_CSS } from './site/Spotlights'
+import { pendingRefCode } from '../lib/attribution'
 
 // The public homepage (/home), as approved on the design canvas:
 //
@@ -644,6 +645,8 @@ export default function LandingPage({ theme = 'light', onSignIn }) {
   }, [scrollTo]) // eslint-disable-line react-hooks/exhaustive-deps
   const NAV = [['Features', () => openFeatures()], ['Subjects', () => go('subjects')], ['Pricing', () => go('pricing')]]
   const dark = theme === 'dark'
+  // Arrived on a mate's referral link (/r/CODE, saved by lib/attribution.js).
+  const [invited] = useState(() => !!pendingRefCode())
 
   return (
     <div className={`lp gfx solo${dark ? ' dark' : ''}`} style={{ ...themeVars(theme), colorScheme: dark ? 'dark' : 'light' }}>
@@ -654,6 +657,14 @@ export default function LandingPage({ theme = 'light', onSignIn }) {
         onLogo={() => window.scrollTo({ top: 0, behavior: 'smooth' })} links={NAV} />
 
       <main>
+        {invited && (
+          <div className="in" style={{ paddingTop: 88, marginBottom: -64, position: 'relative', zIndex: 2 }}>
+            <div className="card" role="note" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, justifyContent: 'space-between', padding: '14px 18px' }}>
+              <span><strong>A mate invited you.</strong> Sign up free and answer 20 questions, and you both get a free week: no daily limit and as much Titan as you like.</span>
+              <button type="button" className="btn gold" onClick={signUp}>Start free</button>
+            </div>
+          </div>
+        )}
         <Hero theme={theme} onStart={start} onTry={(e) => { e.preventDefault(); go('try') }} />
         <TryItBox onStart={start} onNext={(e) => { e.preventDefault(); go('anywhere') }} />
         <SpotStudy onInside={(e) => { e.preventDefault(); go('inside') }} />
