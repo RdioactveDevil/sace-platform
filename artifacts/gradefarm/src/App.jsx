@@ -1048,6 +1048,14 @@ function AppShellScreens({
   const opened = useRef(new Set())
   opened.current.add(screen)
   const wasOpened = (s) => opened.current.has(s)
+  // Re-checked when the window changes size, so turning a tablet from portrait
+  // to landscape on Home (the phone menu) moves on to the Question Bank.
+  const [wide, setWide] = useState(() => window.innerWidth >= 860)
+  useEffect(() => {
+    const onResize = () => setWide(window.innerWidth >= 860)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   // Writing workspace — only for subjects with Writing switched on.
   const writingSubject = writingSubjectFor(subject)
@@ -1057,7 +1065,7 @@ function AppShellScreens({
   // The study plan is now "This week's plan" on the Progress overview.
   if (screen === 'study-plan') return <Navigate to="/my-progress" replace />
   // Home is the phone menu; wider screens have the sidebar instead.
-  if (screen === 'start' && window.innerWidth >= 860) return <Navigate to="/question-bank" replace />
+  if (screen === 'start' && wide) return <Navigate to="/question-bank" replace />
 
   return (
     <AppShell {...shellProps}>
