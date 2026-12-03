@@ -1,7 +1,7 @@
 # Reel 1: "Can you solve this Methods question?" (design)
 
 Date: 2026-12-03
-Status: draft, waiting for approval
+Status: draft. The hook is settled; two owner questions are still open.
 Branch: `claude/australia-viral-marketing-jb7ppm`
 
 ## Goal
@@ -44,7 +44,6 @@ saved on each question, so the pen marks are the ones Titan really made.
   3. An underline under "exact value": "Leave as integer or fraction, no decimals".
 
 **VCE: VCE Mathematical Methods Units 1/2, question `ai_marked_1795424257915_959fr5`, 2 marks.**
-This choice is provisional (see open question 1).
 
 > 3x − a = a(x − 2) + 5, where a is a real constant. Given that x = 4 is a
 > solution, find the value of a. Give your answer as an exact value.
@@ -61,7 +60,7 @@ a beat.
 
 | Time | Picture | On-screen text |
 |---|---|---|
-| 0–2.0 | Giant type on the light home-page background. Then a fast zoom into a phone. | **Can you solve this Year 12 Methods question?** (see open question 1) |
+| 0–2.0 | Giant type on the light home-page background. Then a fast zoom into a phone. | **Can you solve this Methods question?** The same in both versions, with no year and no SACE or VCE. The course name on the quiz screen shows which one it is. |
 | 2.0–12.0 | The real quiz screen. The course name sits at the top, then the camera pushes in on the question. A large 10-second countdown ticks once a beat and a half. In the last 3 seconds the countdown turns red with a pulse. | **Comment your answer** (no emoji) |
 | 12.0–21.3 | The countdown hits 0 and the screen flashes. The real "Show Titan's Advice on the question" button is tapped, and "Titan is annotating…" shows. The camera then follows each pen mark as it draws: zoom to the mark, hold on the note, whip to the next one. It ends on the answer from the worked solution (x = 4 / a = 7/3). | **Titan's Advice.** Titan, the AI tutor, marks up the question in red pen: what each part is asking and where to start. |
 | 21.3–26.0 | The real Infinite Questions demo from gradefarm.com.au/features. The pool runs low, the "Only 2 left at ★★★. Writing 10 more." status shows, and 10 new questions stack in. | **That's one question. gradefarm. never runs out.** When you're down to your last few questions, it writes 10 more automatically, so you never reach the last question. |
@@ -150,16 +149,7 @@ Approach A, which the owner chose, uses a demo student "Mia" on the live site.
 
 ## Open questions for the owner
 
-1. **The VCE "Year 12" problem.** The bank has no VCE Methods Units 3/4
-   (Year 12) yet, only Units 1/2 (Year 11). Options:
-   - (a) Recommended. Name the curriculum instead of the year: "Can you solve
-     this **SACE** Methods question?" and "…this **VCE** Methods question?".
-     This calls each state's students directly. The VCE version uses the real
-     Units 1/2 question above.
-   - (b) Keep "Year 12" for SACE and use "Year 11" for VCE.
-   - (c) Make the SACE version now and the VCE version once Units 3/4 is in the
-     bank.
-2. **The demo account's email.** It needs an inbox you can open to confirm the
+1. **The demo account's email.** It needs an inbox you can open to confirm the
    account. A plus address on your own email works.
-3. **OK for the production writes.** These are the sign-up for Mia, the two
+2. **OK for the production writes.** These are the sign-up for Mia, the two
    admin subscription rows, and turning on hide-from-leaderboard.
