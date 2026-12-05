@@ -1,6 +1,7 @@
 // Captures real gradefarm. screens for reel 05, signed in as the demo student Mia.
 //   MIA_PASSWORD=… node capture/capture.cjs sace|vce
 //   node capture/capture.cjs iq            (the public /features Infinite Questions demo)
+//   MIA_PASSWORD=… node capture/capture.cjs home   (retakes home.png with each course on top)
 //
 // Writes PNG stills (390 × 844 at 3×) and marks.json into capture/<version>/.
 // Every box in marks.json is in CSS pixels of the screenshot it belongs to.
@@ -272,14 +273,57 @@ async function captureIq(browser, out) {
   } finally { await ctx.close() }
 }
 
+// Mia's home screen with this course as the big card on top: open the course, then go back home.
+// Answers nothing; only her last-opened subject changes.
+async function captureHome(browser, v) {
+  const V = VERSIONS[v], out = path.join(__dirname, v)
+  const { ctx } = await context(browser, null)
+  const p = await ctx.newPage()
+  try {
+    await p.goto(SITE + '/auth', { waitUntil: 'networkidle' })
+    await p.fill('#auth-email', EMAIL); await p.fill('#auth-pass', process.env.MIA_PASSWORD)
+    await p.getByRole('button', { name: 'Log in', exact: true }).last().click()
+    await p.waitForURL(/subject-picker|home|question-bank|quiz/, { timeout: 30000 })
+    await p.waitForLoadState('networkidle')
+    const name = () => p.getByText(V.course, { exact: true }).first()
+    const card = () => p.locator('div').filter({ has: name() }).filter({ has: p.getByRole('button', { name: 'Continue' }) }).last()
+    await card().getByRole('button', { name: 'Continue' }).first().click()
+    await p.waitForURL(/question-bank|quiz/, { timeout: 30000 }); await p.waitForTimeout(1500)
+    await p.goto(SITE + '/subject-picker', { waitUntil: 'networkidle' }); await p.evaluate(() => document.fonts.ready)
+    await p.waitForTimeout(800)
+    const box0 = await card().boundingBox()
+    if (box0.y > 300) throw new Error(`${V.course} isn't the top card (y ${box0.y})`)
+    await p.screenshot({ path: path.join(out, 'home.png') })
+    const f = path.join(out, 'marks.json'), meta = JSON.parse(fs.readFileSync(f, 'utf8'))
+    meta.courseBox = box(box0); fs.writeFileSync(f, JSON.stringify(meta, null, 2) + '\n')
+  } finally { await ctx.close() }
+}
+
+// capture/data.js: every capture's JSON in one script the scene can load from file://.
+function writeBundle() {
+  const data = {}
+  for (const v of ['sace', 'vce', 'iq']) {
+    const f = path.join(__dirname, v, v === 'iq' ? 'index.json' : 'marks.json')
+    if (fs.existsSync(f)) data[v] = JSON.parse(fs.readFileSync(f, 'utf8'))
+  }
+  fs.writeFileSync(path.join(__dirname, 'data.js'), '// Written by capture.cjs. Do not edit.\nwindow.CAPTURE = ' + JSON.stringify(data) + '\n')
+}
+
 async function main() {
   const v = process.argv[2]
-  if (!['sace', 'vce', 'iq'].includes(v)) throw new Error('Usage: node capture/capture.cjs sace|vce|iq')
+  if (v === 'bundle') return writeBundle()
+  if (v === 'home') {
+    const browser = await chromium.launch()
+    try { for (const x of ['sace', 'vce']) await captureHome(browser, x) } finally { await browser.close() }
+    return writeBundle()
+  }
+  if (!['sace', 'vce', 'iq'].includes(v)) throw new Error('Usage: node capture/capture.cjs sace|vce|iq|home|bundle')
   const out = path.join(__dirname, v)
   fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true })
   const browser = await chromium.launch()
   try { if (v === 'iq') await captureIq(browser, out); else await captureQuiz(browser, v, out) }
   finally { await browser.close() }
+  writeBundle()
   console.log('done', out)
 }
 main().catch(e => { console.error(e.message); process.exit(1) })

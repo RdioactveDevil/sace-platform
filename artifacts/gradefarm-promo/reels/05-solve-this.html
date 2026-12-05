@@ -1,0 +1,240 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Reel 05 · "Can you solve this Methods question?" (?v=sace or ?v=vce). 30 s at 90 BPM.
+     Every phone screen is a real capture from www.gradefarm.com.au (capture/capture.cjs). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap">
+<style>
+@font-face { font-family: 'Sifonn Pro'; src: url('../../gradefarm/public/SIFONN_PRO.otf') format('opentype'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; font-family: 'Plus Jakarta Sans', sans-serif; color: #0c1037; -webkit-font-smoothing: antialiased; background: #f8f9ff; }
+.ab { position: absolute; }
+#bg { inset: 0; background:
+  radial-gradient(720px 620px at 12% 10%, rgba(241,190,67,0.26), transparent 70%),
+  radial-gradient(820px 720px at 96% 72%, rgba(241,190,67,0.18), transparent 70%),
+  radial-gradient(600px 520px at 28% 96%, rgba(12,16,55,0.05), transparent 70%), #f8f9ff; }
+.logo { font-family: 'Sifonn Pro', sans-serif; letter-spacing: 3px; line-height: 1; white-space: nowrap; }
+.logo .g { color: #0c1037; } .logo .f { color: #e0a91f; }
+
+/* camera: everything inside moves together */
+#cam { left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }
+#phone { left: 132px; top: 98px; width: 816px; height: 1724px; border-radius: 96px; background: #0c0d12; padding: 18px; box-shadow: 0 70px 140px -50px rgba(12,16,55,0.5), 0 0 0 2px #2b2d36 inset; }
+#screen { position: relative; width: 780px; height: 1688px; border-radius: 80px; overflow: hidden; background: #f8f9ff; }
+#screen img { position: absolute; left: 0; top: 0; width: 780px; height: 1688px; visibility: hidden; }
+
+#iqcam { left: 0; top: 0; width: 1080px; height: 1920px; transform-origin: 0 0; }
+#iqcard { left: 0; top: 0; width: 304px; height: 617px; border-radius: 20px; overflow: hidden; background: #fff; box-shadow: 0 30px 60px -24px rgba(12,16,55,0.4); }
+#iqcard img { position: absolute; left: 0; top: 0; width: 304px; height: 617px; visibility: hidden; }
+
+/* words on screen */
+.w { display: inline-block; margin-right: 0.24em; }
+#hook { left: 70px; right: 70px; top: 290px; font-size: 124px; font-weight: 800; letter-spacing: -0.05em; line-height: 1.02; }
+#hook .hl { background: linear-gradient(transparent 64%, #f7dc93 64%); }
+#ask { left: 0; right: 0; top: 236px; text-align: center; }
+#ask span { display: inline-block; font-size: 66px; font-weight: 800; letter-spacing: -0.035em; background: #fff; border: 5px solid #f1be43; border-radius: 999px; padding: 20px 50px; box-shadow: 0 24px 50px -28px rgba(12,16,55,0.45); }
+#timer { left: 435px; top: 1310px; width: 210px; height: 210px; }
+#timer svg { position: absolute; inset: 0; }
+#timer .n { position: absolute; inset: 0; display: grid; place-items: center; font-size: 112px; font-weight: 800; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+.cap { left: 56px; right: 56px; top: 232px; background: rgba(255,255,255,0.97); border-radius: 36px; padding: 30px 40px 34px; box-shadow: 0 30px 60px -30px rgba(12,16,55,0.35); }
+.cap b { display: block; font-size: 58px; letter-spacing: -0.035em; line-height: 1.05; }
+.cap p { margin: 14px 0 0; font-size: 36px; line-height: 1.32; color: #33406e; font-weight: 600; }
+#cap2 b { font-size: 54px; }
+#cap2 p { font-size: 34px; }
+#aplus { left: 70px; right: 70px; top: 700px; text-align: center; font-size: 108px; font-weight: 800; letter-spacing: -0.05em; line-height: 1.02; }
+#aplus .hl { background: linear-gradient(transparent 64%, #f7dc93 64%); }
+#end { left: 0; right: 0; top: 600px; text-align: center; }
+#end .logo { font-size: 150px; display: inline-block; }
+#end h2 { font-size: 96px; font-weight: 800; letter-spacing: -0.05em; margin: 90px 70px 0; line-height: 1.02; }
+#end .url { display: inline-block; margin-top: 70px; font-size: 58px; font-weight: 800; letter-spacing: -0.01em; padding-bottom: 10px; background: linear-gradient(transparent 82%, #f1be43 82%); }
+#flash { inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+</style></head>
+<body>
+<div class="ab" id="bg"></div>
+<div class="ab" id="cam"><div class="ab" id="phone"><div id="screen"></div></div></div>
+<div class="ab" id="iqcam"><div class="ab" id="iqcard"></div></div>
+
+<div class="ab" id="hook"></div>
+<div class="ab" id="ask"><span>Comment your answer</span></div>
+<div class="ab" id="timer">
+  <svg viewBox="0 0 210 210"><circle cx="105" cy="105" r="96" fill="#fff" stroke="#eef0f7" stroke-width="14"/><circle id="ring" cx="105" cy="105" r="96" fill="none" stroke="#f1be43" stroke-width="14" stroke-linecap="round" transform="rotate(-90 105 105)" pathLength="1" stroke-dasharray="1 1"/></svg>
+  <div class="n" id="num">10</div>
+</div>
+<div class="ab cap" id="cap1"><b></b><p></p></div>
+<div class="ab cap" id="cap2"><b></b><p></p></div>
+<div class="ab" id="aplus"></div>
+<div class="ab" id="end">
+  <span class="logo"><span class="g">grade</span><span class="f">farm.</span></span>
+  <h2 id="endh"></h2>
+  <span class="url" data-url>www.gradefarm.com.au</span>
+</div>
+<div class="ab" id="flash"></div>
+
+<script src="engine.js"></script>
+<script src="capture/data.js"></script>
+<script>
+const V = new URLSearchParams(location.search).get('v') === 'vce' ? 'vce' : 'sace'
+const C = window.CAPTURE[V]
+const IQ = window.CAPTURE.iq
+const BEAT = 60 / 90
+const CUTS = [2, 12, 32 * BEAT, 26]          // 2.0, 12.0, 21.333, 26.0
+const ANSWER_AT = 19.6                       // Titan's marks end, the worked answer shows
+
+// ── the phone's screens (CSS px of the 390-wide capture → ×2 on the 780-wide screen) ──
+const K = 2
+const SX = 150, SY = 116                     // the screen's top-left on the stage
+const P = (x, y) => ({ x: SX + K * x, y: SY + K * y })
+const img = (src, parent, dir = V) => { const i = document.createElement('img'); i.src = `capture/${dir}/${src}`; parent.appendChild(i); return i }
+const scr = $('screen')
+const S = {
+  home: img(C.stills.home, scr), question: img(C.stills.question, scr), annot: img(C.stills.annotating, scr),
+  clean: img(C.stills.clean, scr), marks: C.stills.marks.map(f => img(f, scr)), solution: img(C.stills.solution, scr),
+}
+// Each mark is drawn on from its own still, swept left to right: first the pen mark, then the note.
+const PAD = 5
+const sweepers = C.marks.map((m, k) => ({ m, mark: img(C.stills.marks[k], scr), note: img(C.stills.marks[k], scr) }))
+function sweep(el, r, p) {
+  const x = Math.max(0, r.x - PAD), y = Math.max(0, r.y - PAD), w = r.w + 2 * PAD, h = r.h + 2 * PAD
+  el.style.visibility = p > 0 ? 'visible' : 'hidden'
+  el.style.clipPath = `inset(${K * y}px ${780 - K * (x + w * p)}px ${1688 - K * (y + h)}px ${K * x}px)`
+}
+const all = [S.home, S.question, S.annot, S.clean, ...S.marks, S.solution]
+const only = el => all.forEach(i => { i.style.visibility = i === el ? 'visible' : 'hidden' })
+
+// The Infinite Questions demo from /features (its own card, not the phone).
+const iqFrames = Array.from({ length: IQ.frames }, (_, i) => img(`frame-${String(i).padStart(3, '0')}.jpg`, $('iqcard'), 'iq'))
+
+// ── Titan's marks: share 12.67–19.6 s, one window each ──
+const MARK0 = 12 + BEAT
+const span = (ANSWER_AT - MARK0) / C.marks.length
+const MARKS = C.marks.map((m, k) => ({ start: +(MARK0 + k * span).toFixed(3), end: +(MARK0 + (k + 1) * span).toFixed(3) }))
+window.TIMELINE = { cuts: CUTS, marks: MARKS }
+
+// ── camera: [t, scale, focusX, focusY, screenY]; the focus lands at (540, screenY) ──
+const union = (a, b) => { const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y } }
+const centre = r => P(r.x + r.w / 2, r.y + r.h / 2)
+// The course card's title row: the words that tell SA and VIC students it's their course.
+const homeF = P(C.courseBox.x + C.courseBox.w / 2, C.courseBox.y + 70), ansF = centre(C.answer)
+// The countdown frames the question's text (the top of its card), not the answer box below it.
+const qTop = { x: C.questionBox.x, y: C.questionBox.y, w: C.questionBox.w, h: Math.min(C.questionBox.h, 190) }
+const qS = 1.42, qT = centre(qTop)
+const CAM = [
+  [0, 1.1, homeF.x, homeF.y, 2500], [1.35, 1.1, homeF.x, homeF.y, 2500], [1.7, 1.3, homeF.x, homeF.y, 1150], [1.999, 1.45, homeF.x, homeF.y, 1080],
+  [2.0, qS, qT.x, qT.y, 800], [11.999, qS * 1.05, qT.x, qT.y, 800],
+  [12.0, 1.55, ...Object.values(P(200, 150)), 960], [MARK0, 1.55, ...Object.values(P(200, 150)), 960],
+]
+// Each mark: the camera moves to it, keeping the question's full width in view (the card is centred).
+const cardX = P(195, 0).x
+C.marks.forEach((m, k) => {
+  const f = centre(union(m.mark, m.noteBox)), s = [1.4, 1.47, 1.43][k % 3]
+  const prev = CAM[CAM.length - 1]
+  CAM.push([MARKS[k].start, ...prev.slice(1)], [MARKS[k].start + 0.35, s, cardX, f.y, 1080], [MARKS[k].end - 0.001, s * 1.02, cardX, f.y, 1080])
+})
+const ansX = P(C.answer.x + C.answer.w / 2 + 70, 0).x
+CAM.push([ANSWER_AT, 2.7, ansX, ansF.y, 1300], [CUTS[2], 2.9, ansX, ansF.y, 1300], [99, 2.9, ansX, ansF.y, 1300])
+function camAt(list, t) {
+  let i = 0; while (i < list.length - 2 && t >= list[i + 1][0]) i++
+  const a = list[i], b = list[i + 1], x = ease(seg(t, a[0], b[0]))
+  return [1, 2, 3, 4].map(j => lerp(a[j], b[j], x))
+}
+const place = (el, [s, fx, fy, ay]) => { el.style.transform = `translate(${540 - fx * s}px, ${ay - fy * s}px) scale(${s})` }
+
+// The demo card: [t, scale, focusX, focusY, screenY] in the card's CSS px.
+const IQCAM = [[CUTS[2], 2.0, 152, 308, 1110], [22.2, 2.0, 152, 308, 1110], [22.6, 2.5, 152, 540, 1150], [99, 2.62, 152, 540, 1150]]
+// Footage time: "Writing 10 more" shows 1.3 s into the section.
+const IQ_START = IQ.times[IQ.events.writing] - 1.3
+function iqFrameAt(t) {
+  const ft = IQ_START + (t - CUTS[2])
+  let i = 0; while (i < IQ.frames - 1 && IQ.times[i + 1] <= ft) i++
+  return i
+}
+
+// ── words ──
+function wordsIn(el, text, t, a, per) {
+  if (el.dataset.src !== text) { el.dataset.src = text; el.innerHTML = text.split(' ').map(w => `<span class="w">${w}</span>`).join('') }
+  ;[...el.children].forEach((w, i) => { const o = out(seg(t, a + i * per, a + i * per + 0.2)); w.style.opacity = o; w.style.transform = `translateY(${(1 - o) * 26}px)` })
+}
+function hl(el, word) { [...el.children].forEach(w => w.classList.toggle('hl', w.textContent.replace(/[?.]/g, '') === word)) }
+function caption(el, title, body, t, a, b) {
+  const o = vis(t, a, a + 0.3, b - 0.3, b)
+  show(el, o, -30)
+  if (o > 0) { wordsIn(el.querySelector('b'), title, t, a, 0.07); wordsIn(el.querySelector('p'), body, t, a + 0.45, 0.035) }
+}
+
+function render(t) {
+  // 0–2: the hook over Mia's home screen (which names the course), then a push into the course.
+  // 2–12: the question and a 10-second countdown. 12–19.6: Titan's marks. 19.6–21.3: the answer.
+  // display, not visibility: the screens inside set their own visibility, which would win.
+  const phoneOn = t >= 1.35 && t < CUTS[2]
+  $('cam').style.display = phoneOn ? '' : 'none'
+  if (phoneOn) {
+    place($('cam'), camAt(CAM, t))
+    sweepers.forEach(s => { s.mark.style.visibility = 'hidden'; s.note.style.visibility = 'hidden' })
+    if (t < CUTS[0]) only(S.home)
+    else if (t < CUTS[1]) only(S.question)
+    else if (t < MARK0) only(S.annot)
+    else if (t < ANSWER_AT) {
+      const k = Math.min(C.marks.length - 1, Math.floor((t - MARK0) / span))
+      only(k === 0 ? S.clean : S.marks[k - 1])
+      const a = MARKS[k].start, s = sweepers[k]
+      sweep(s.mark, s.m.mark, out(seg(t, a + 0.35, a + 0.95)))
+      sweep(s.note, s.m.noteBox, seg(t, a + 0.95, a + 1.65))
+    } else only(S.solution)
+  }
+
+  show($('hook'), vis(t, 0, 0.01, 1.6, 1.85), -40)
+  wordsIn($('hook'), 'Can you solve this Methods question?', t, 0.05, 0.09); hl($('hook'), 'Methods')
+
+  show($('ask'), vis(t, 2.2, 2.5, 11.7, 11.95), -24)
+  const tOn = vis(t, 2.0, 2.25, 11.85, 12.0)
+  show($('timer'), tOn, 0, t < 2.25 ? lerp(0.6, 1, out(seg(t, 2.0, 2.25))) : 1)
+  if (tOn) {
+    const left = Math.max(1, 10 - Math.floor(t - 2))
+    $('num').textContent = left
+    const red = left <= 3
+    $('num').style.color = red ? '#c2362d' : '#0c1037'
+    $('ring').style.stroke = red ? '#c2362d' : '#f1be43'
+    $('ring').style.strokeDashoffset = String(1 - (12 - t) / 10)
+    const pulse = 1 + (red ? 0.12 : 0.05) * (1 - out(seg(t % 1, 0, 0.35)))
+    $('num').style.transform = `scale(${pulse})`
+  }
+
+  caption($('cap1'), "Titan's Advice.", 'Titan, the AI tutor, marks up the question in red pen: what each part is asking and where to start.', t, 12.25, ANSWER_AT - 0.1)
+
+  // 21.3–26: the question bank refilling itself (the live demo on gradefarm.com.au/features).
+  const iqOn = t >= CUTS[2] && t < CUTS[3]
+  $('iqcam').style.display = iqOn ? '' : 'none'
+  if (iqOn) {
+    place($('iqcam'), camAt(IQCAM, t))
+    const f = iqFrameAt(t); iqFrames.forEach((el, i) => { el.style.visibility = i === f ? 'visible' : 'hidden' })
+  }
+  caption($('cap2'), "That's one question. gradefarm. never runs out.", "When you're down to your last few questions, it writes 10 more automatically, so you never reach the last question.", t, CUTS[2] + 0.15, CUTS[3] - 0.1)
+
+  // 26–30: the A+ line, then the end card.
+  show($('aplus'), vis(t, 26.05, 26.3, 27.1, 27.33), 30)
+  wordsIn($('aplus'), 'A+ students already study this way.', t, 26.1, 0.08); hl($('aplus'), 'A+')
+  const endOn = t >= 27.33
+  $('end').style.visibility = endOn ? 'visible' : 'hidden'
+  if (endOn) {
+    const p = out(seg(t, 27.33, 27.85))
+    $('end').querySelector('.logo').style.transform = `scale(${lerp(1.25, 1, p)})`
+    $('end').querySelector('.logo').style.opacity = p
+    wordsIn($('endh'), 'Study like it matters. Because it does.', t, 27.6, 0.09)
+    const u = $('end').querySelector('.url')
+    u.style.opacity = seg(t, 28.4, 28.6); u.style.transform = `scale(${lerp(0.75, 1, out(seg(t, 28.4, 28.75)))})`
+  }
+
+  // A white flash on each cut; a softer one into the answer.
+  const f = Math.max(...CUTS.map(c => t >= c ? 1 - seg(t, c, c + 0.2) : 0), t >= ANSWER_AT ? 0.6 * (1 - seg(t, ANSWER_AT, ANSWER_AT + 0.18)) : 0)
+  $('flash').style.opacity = f * 0.85
+}
+
+// Wait for every image and font before the first frame.
+window.ready = async () => {
+  await Promise.all([...document.images].map(i => i.decode().catch(() => { throw new Error('image failed: ' + i.src) })))
+  await document.fonts.ready
+  render(0)
+}
+window.render = render
+window.DURATION = 30
+render(0)
+</script>
+</body></html>

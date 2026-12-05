@@ -11,6 +11,8 @@ they work muted, which is how most people watch.
 | `out/02-explain-your-way.mp4` | Students, Year 11–12 | "Chem makes zero sense? Make AI explain it with footy." |
 | `out/03-parents-167-hours.mp4` | Parents | "Their tutor sees them 1 hour a week. What about the other 167?" |
 | `out/04-ranked.mp4` | Students, Year 10–12 | "Studying, but make it ranked." |
+| `out/05-solve-this-sace.mp4` | SACE Methods students | "Can you solve this Methods question?" |
+| `out/05-solve-this-vce.mp4` | VCE Methods students | "Can you solve this Methods question?" |
 
 Words stay inside the safe zone (y 220–1520 px, clear of the right-hand buttons),
 so TikTok's and Instagram's buttons don't cover them.
@@ -89,6 +91,54 @@ Voiceover:
 Caption: `studying but it's ranked 🏆 who's hitting Gold before term 1? #sace #vce #year12 #studytok #gamified #studymotivation`
 
 Link: `https://www.gradefarm.com.au/?utm_source=instagram&utm_medium=organic&utm_campaign=dec-launch&utm_content=04-ranked`
+
+## 05 · Can you solve this Methods question? (SACE and VCE)
+
+30 seconds at 90 BPM, with music already on it (a generated beat, so it's safe for
+paid ads). Every phone screen is a real capture from www.gradefarm.com.au,
+signed in as the demo student Mia. The pen marks are the ones Titan saved on the
+question. The two versions differ only in the course and the question:
+
+- **SACE:** SACE Mathematical Methods Stage 2. Solve 9ˣ = 27ˣ⁻¹ ÷ 3 (answer x = 4).
+- **VCE:** VCE Mathematical Methods Units 1/2. Find a, given x = 4 solves
+  3x − a = a(x − 2) + 5 (answer a = 7/3).
+
+| Time | On screen |
+|---|---|
+| 0:00 | Can you solve this Methods question? Then Mia's home screen with the course on top. |
+| 0:02 | The question and a 10-second countdown. "Comment your answer". |
+| 0:12 | Titan's Advice. Titan, the AI tutor, marks up the question in red pen: what each part is asking and where to start. The camera follows each mark, then lands on the answer. |
+| 0:21 | That's one question. gradefarm. never runs out. When you're down to your last few questions, it writes 10 more automatically, so you never reach the last question. (The live demo on /features.) |
+| 0:26 | A+ students already study this way. gradefarm. Study like it matters. Because it does. www.gradefarm.com.au |
+
+Post the SACE version to South Australian audiences and the VCE version to
+Victorian ones. Pin a comment with the answer after a day; the comments asking
+for it are the point.
+
+Caption: `drop your answer, no calculator #sace #vce #mathsmethods #year12 #studytok`
+
+Links:
+- SACE: `https://www.gradefarm.com.au/?utm_source=tiktok&utm_medium=organic&utm_campaign=dec-launch&utm_content=05-solve-this-sace`
+- VCE: `https://www.gradefarm.com.au/?utm_source=tiktok&utm_medium=organic&utm_campaign=dec-launch&utm_content=05-solve-this-vce`
+
+### Re-making it
+
+```
+MIA_PASSWORD=… node capture/capture.cjs sace   # real screens + Titan's marks
+MIA_PASSWORD=… node capture/capture.cjs vce
+MIA_PASSWORD=… node capture/capture.cjs home   # Mia's home screen, each course on top
+node capture/capture.cjs iq                    # the /features demo (no sign-in)
+python3 beat.py out/beat-05.wav 30 2,12,21.333,26 90
+node render.cjs "05-solve-this.html?v=sace" out/05-solve-this-sace.mp4 --music out/beat-05.wav
+node render.cjs "05-solve-this.html?v=vce" out/05-solve-this-vce.mp4 --music out/beat-05.wav
+node --test test/*.test.cjs
+```
+
+The capture only works on a question Mia hasn't answered yet. To capture one
+again, clear her practice rows first (answer_log, answer_markings,
+struggle_profiles, sessions, question_holds for her user id). While it runs, it
+blocks every request that would write questions, and it stops if any other
+question comes up.
 
 ## Paid ads: a starting setup
 
